@@ -748,3 +748,249 @@ def test_hard_names_are_respelled_for_the_voice_only(env):
     assert st.voice_hash(s) != before                                       # a new respelling means a new recording
     s.pronunciations = []
     assert st.voice_hash(s) == before                                       # scripts without any keep their old hash
+
+
+# ---------------------------------------------------------------- script-aware visuals (Flow prompts and clips)
+
+import re  # noqa: E402
+
+from ytauto.schemas import ClipCheck, PromptCheck, PromptChecks, SceneCard, SceneCards, VideoContext  # noqa: E402
+
+AI_PAPER = ["OpenAI posted a new AI research paper.",
+            "The breakthrough changed how researchers train reasoning models.",
+            "The team then compared the results on a benchmark."]
+
+
+def _ai_script(cfg, narr=AI_PAPER, title="A new AI paper"):
+    s = _lines_script(cfg, ["Why did it matter?", "Context."] + list(narr) + ["The proof."])
+    return s.model_copy(update={"title": title})
+
+
+AI_CTX = VideoContext(topic="An AI research paper on reasoning", central_question="What did it show?",
+                      main_subject="AI reasoning research", domain="AI research", entities=["OpenAI"],
+                      objects=["research paper", "GPU servers", "benchmark charts"], mechanisms=["model training"],
+                      locations=["AI lab"], visual_world="AI research labs and data centres",
+                      off_limits=["mountains", "climbers", "sunrises", "celebrations"])
+
+
+def _card_for(line, subject, action, env="", kind="literal", metaphor="", required=(), forbidden=()):
+    return SceneCard(line=line, scene_purpose="p", main_subject=subject, action=action, visual_type=kind,
+                     metaphor_from_script=metaphor, environment=env, required_elements=list(required),
+                     forbidden_elements=list(forbidden), camera="slow push-in", method="flow")
+
+
+class VisualLLM:
+    """Answers by schema: a queue of SceneCards answers, a reviewer that approves everything unless `checks` says
+    otherwise (so the code's own rules are what is tested), and clip checks."""
+
+    def __init__(self, cards, ctx=AI_CTX, checks=None, clip=None):
+        self.cards, self.ctx, self.checks, self.clip, self.prompts = list(cards), ctx, checks, clip, []
+
+    def parse(self, *, schema, prompt, fake, **k):
+        self.prompts.append((schema.__name__, prompt))
+        if schema is VideoContext:
+            return self.ctx
+        if schema is SceneCards:
+            return self.cards.pop(0) if len(self.cards) > 1 else self.cards[0]
+        if schema is PromptChecks:
+            lines = [int(m) for m in re.findall(r"^Line (\d+) \[", prompt, re.M)]
+            return PromptChecks(checks=[self.checks(i, prompt) if self.checks else PromptCheck(
+                line=i, subject_match=9, action_match=9, context_match=9, scientific_accuracy=9, visual_clarity=9,
+                overall_relevance=92, unrelated_elements=[], misleading_elements=[], reason="ok") for i in lines])
+        if schema is ClipCheck:
+            return self.clip
+        return fake()
+
+
+EVEREST = _card_for(3, "A mountain climber", "standing on the summit of Mount Everest celebrating a historic victory as "
+                    "the sun rises behind the Himalayas", env="the Himalayas at dawn")
+LAB = _card_for(3, "Researchers in an AI lab", "compare model training curves on large monitors beside GPU servers",
+                env="a modern AI research lab", required=["training curves", "GPU servers"], forbidden=["mountains"])
+
+
+def test_an_ai_paper_never_gets_an_everest_prompt(env, tmp_path):
+    """The permanent regression test: the reviewer even approves Everest, and the code still refuses it."""
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    llm = VisualLLM([SceneCards(cards=[EVEREST]), SceneCards(cards=[LAB])])
+    plans = visual_plan.plan_prompts(cfg, llm, _ai_script(cfg), [3], tmp_path, "Documentary style.")
+    assert plans[3]["approved"] and plans[3]["attempts"] == 2
+    assert "everest" not in plans[3]["prompt"].lower() and "climber" not in plans[3]["prompt"].lower()
+    log = [json.loads(x) for x in (tmp_path / "_review" / "visual_log.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert "everest" in " ".join(log[0]["problems"]) and "mountain" in " ".join(log[0]["problems"])
+    assert "summit of Mount Everest" in log[0]["prompt"]                      # the refused prompt is kept on record
+    repair = [p for n, p in llm.prompts if n == "SceneCards"][1]
+    assert "previous attempt failed" in repair and "mountain" in repair       # the repair is told what was wrong
+
+
+def test_subject_comes_first_and_style_last():
+    from ytauto.stages import visual_plan
+    p = visual_plan.assemble(LAB, "Cinematic documentary look.")
+    assert p.startswith("Researchers in an AI lab: compare model training curves") and p.endswith("Cinematic documentary look.")
+    assert p.index("Setting:") < p.index("In frame:") < p.index("Camera:") < p.index("Cinematic")
+
+
+@pytest.mark.parametrize("narration, domain, bad, good", [
+    ("Quantum computers use qubits that behave differently from ordinary bits.", "quantum computing",
+     _card_for(3, "A climber", "scaling a mountain cliff at sunrise"),
+     _card_for(3, "A superconducting quantum processor", "sits inside a dilution refrigerator as the camera pushes in",
+               env="a quantum computing lab", required=["dilution refrigerator", "wiring"])),
+    ("The discovery changed how scientists understand how cells divide.", "cell biology",
+     _card_for(3, "A spiral galaxy", "drifting through a nebula"),
+     _card_for(3, "Human cells under a microscope", "dividing in time-lapse", env="a biomedical lab", required=["microscope"])),
+    ("Engineers finally made the bridge's steel cables carry the load.", "structural engineering",
+     _card_for(3, "Fireworks", "exploding over a city skyline in celebration"),
+     _card_for(3, "Steel suspension cables", "tensioned by engineers on the deck", env="a suspension bridge under construction")),
+])
+def test_emotional_words_cannot_hijack_the_subject(env, tmp_path, narration, domain, bad, good):
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    s = _ai_script(cfg, ["Setup line.", narration, "Next line."], title=domain)
+    ctx = AI_CTX.model_copy(update={"domain": domain, "topic": domain, "main_subject": domain, "objects": [], "entities": [],
+                                    "locations": [], "visual_world": domain, "mechanisms": []})
+    plans = visual_plan.plan_prompts(cfg, VisualLLM([SceneCards(cards=[bad]), SceneCards(cards=[good])], ctx), s, [3], tmp_path, "")
+    assert plans[3]["approved"] and plans[3]["attempts"] == 2 and plans[3]["prompt"].startswith(good.main_subject)
+
+
+def test_a_space_discovery_keeps_its_astronomical_visuals(env, tmp_path):
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    s = _ai_script(cfg, ["Astronomers watched a distant star.", "Scientists detected a planet orbiting that star in its galaxy.", "x"],
+                   title="An exoplanet")
+    ctx = AI_CTX.model_copy(update={"domain": "astronomy", "objects": ["telescope"], "visual_world": "deep space and observatories"})
+    card = _card_for(3, "A distant exoplanet", "orbits its host star, which lights its atmosphere", env="deep space in our galaxy")
+    plans = visual_plan.plan_prompts(cfg, VisualLLM([SceneCards(cards=[card])], ctx), s, [3], tmp_path, "")
+    assert plans[3]["approved"] and plans[3]["attempts"] == 1                 # "galaxy" is grounded here, so not drift
+
+
+def test_a_metaphor_must_come_from_the_script(env, tmp_path):
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    s = _ai_script(cfg, ["All three papers relied on it.", "Take out one brick, and everything on top comes down.", "x"])
+    invented = _card_for(3, "A stone tower", "collapses as one block slides out", kind="metaphorical")
+    quoted = invented.model_copy(update={"metaphor_from_script": "Take out one brick"})
+    plans = visual_plan.plan_prompts(cfg, VisualLLM([SceneCards(cards=[invented]), SceneCards(cards=[quoted])]), s, [3], tmp_path, "")
+    assert plans[3]["approved"] and plans[3]["attempts"] == 2 and plans[3]["card"].visual_type == "metaphorical"
+    first = json.loads((tmp_path / "_review" / "visual_log.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert "metaphor the narration doesn't use" in " ".join(first["problems"])
+
+
+def test_scene_cards_see_the_whole_video_and_the_lines_either_side(env, tmp_path):
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    llm = VisualLLM([SceneCards(cards=[LAB])])
+    visual_plan.plan_prompts(cfg, llm, _ai_script(cfg), [3], tmp_path, "")
+    asked = next(p for n, p in llm.prompts if n == "SceneCards")
+    assert "before: OpenAI posted a new AI research paper." in asked and "after: The team then compared the results" in asked
+    assert "Main subject: AI reasoning research" in asked and "Off limits here: mountains" in asked
+    assert "never the subject" in asked                                       # tone words are not subjects
+    checked = next(p for n, p in llm.prompts if n == "PromptChecks")
+    assert "before: OpenAI posted" in checked                                 # the reviewer judges continuity too
+
+
+def test_a_low_relevance_score_is_refused_and_repairs_are_bounded(env, tmp_path):
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+
+    def weak(i, p):
+        return PromptCheck(line=i, subject_match=5, action_match=6, context_match=6, scientific_accuracy=9, visual_clarity=8,
+                           overall_relevance=60, unrelated_elements=["a generic office"], misleading_elements=[], reason="off")
+    llm = VisualLLM([SceneCards(cards=[LAB])], checks=weak)
+    plans = visual_plan.plan_prompts(cfg, llm, _ai_script(cfg), [3], tmp_path, "")
+    assert not plans[3]["approved"] and plans[3]["attempts"] == 1 + cfg.settings["visuals"]["max_prompt_repairs"]
+    assert sum(n == "SceneCards" for n, _ in llm.prompts) == 3                # 1 + 2 repairs, then it stops
+    assert "relevance 60/100" in plans[3]["why"][0]
+
+
+def test_needed_md_holds_only_checked_prompts(env, tmp_path):
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    cards = SceneCards(cards=[LAB, _card_for(4, "Mount Everest", "at sunrise")])
+    visual_plan.request_clips(cfg, VisualLLM([cards]), _ai_script(cfg), [3, 4], tmp_path, "Style.")
+    doc = (tmp_path / "ai_clips" / "NEEDED.md").read_text(encoding="utf-8")
+    assert "## line_003.mp4" in doc and "Researchers in an AI lab" in doc
+    assert "## line_004.mp4" not in doc and "Needs your decision" in doc and "line_004" in doc   # never a ready Everest prompt
+    stored = json.loads((tmp_path / "ai_clips" / "prompts.json").read_text(encoding="utf-8"))
+    assert list(stored) == ["line_003"]
+    assert json.loads((tmp_path / "_review" / "scene_cards.json").read_text(encoding="utf-8"))["line_003"]["main_subject"]
+
+
+def _clip_dir(cfg, tmp_path):
+    from ytauto.media_tools import ffmpeg
+    d = tmp_path / "v"
+    (d / "ai_clips").mkdir(parents=True)
+    ffmpeg("-f", "lavfi", "-i", "testsrc=size=320x180:rate=24:duration=2", str(d / "ai_clips" / "line_003.mp4"))
+    (d / "_review").mkdir()
+    (d / "_review" / "scene_cards.json").write_text(json.dumps({"line_003": LAB.model_dump()}), encoding="utf-8")
+    return d
+
+
+def _clip(score, subject=9, unrelated=()):
+    return ClipCheck(subject_visible=subject, action_visible=8, elements_present=8, matches_narration=8, coherent=9,
+                     overall_relevance=score, unrelated_elements=list(unrelated), misleading_elements=[], defects=[], reason="r")
+
+
+def test_an_irrelevant_clip_is_rejected_and_its_line_asks_again_with_the_reason(env, tmp_path):
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    d = _clip_dir(cfg, tmp_path)
+    llm = VisualLLM([SceneCards(cards=[LAB])], clip=_clip(40, subject=2, unrelated=["snowy mountain (frames 2-5)"]))
+    bad = visual_plan.check_new_clips(live, llm, _ai_script(cfg), d)
+    assert 3 in bad and "snowy mountain" in bad[3]
+    assert not (d / "ai_clips" / "line_003.mp4").exists() and (d / "ai_clips" / "rejected" / "line_003_1.mp4").exists()
+    asked = next(p for n, p in llm.prompts if n == "ClipCheck")
+    assert "Main subject: Researchers in an AI lab" in asked                  # checked against its scene, not its prompt alone
+    visual_plan.request_clips(live, VisualLLM([SceneCards(cards=[LAB])]), _ai_script(cfg), [3], d, "")
+    assert "previous clip rejected: " in (d / "ai_clips" / "NEEDED.md").read_text(encoding="utf-8")
+
+
+def test_a_checked_clip_is_not_checked_or_remade_again(env, tmp_path):
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    d = _clip_dir(cfg, tmp_path)
+    llm = VisualLLM([SceneCards(cards=[LAB])], clip=_clip(93))
+    assert visual_plan.check_new_clips(live, llm, _ai_script(cfg), d) == {}
+    assert visual_plan.check_new_clips(live, llm, _ai_script(cfg), d) == {}
+    assert sum(n == "ClipCheck" for n, _ in llm.prompts) == 1 and (d / "ai_clips" / "line_003.mp4").exists()
+
+
+def test_a_broken_clip_file_is_a_failure_not_a_pass(env, tmp_path):
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    d = _clip_dir(cfg, tmp_path)
+    (d / "ai_clips" / "line_003.mp4").write_bytes(b"not a video")
+    llm = VisualLLM([SceneCards(cards=[LAB])], clip=_clip(99))
+    bad = visual_plan.check_new_clips(live, llm, _ai_script(cfg), d)
+    assert "could not be read" in bad[3] and not any(n == "ClipCheck" for n, _ in llm.prompts)
+
+
+def test_stock_notes_never_drift_to_tropes_and_the_reviewer_doesnt_wave_them_through(env):
+    from ytauto.schemas import VisualFix, VisualFixes
+    from ytauto.stages import review
+    cfg, _, _ = env
+    s = _ai_script(cfg, ["Setup.", "It is not a solution to the Riemann hypothesis.", "Next."])
+    old = s.lines()[3].visual
+    seen = []
+
+    class Notes:
+        def parse(self, *, prompt, **k):
+            seen.append(prompt)
+            return VisualFixes(fixes=[VisualFix(line=3, visual="mountain summit hidden in clouds")])
+    assert st.revisualize(cfg, Notes(), s, [3]) == 0 and s.lines()[3].visual == old   # the real video #3 note, refused
+    assert 'before "Setup."' in seen[0] and "mood shot" in seen[0]
+    assert "metaphor counts only when the narration itself makes it" in review.REVIEW_RULES
+    found = _habits_found(cfg, _habit_script(cfg, ["It is not a solution to the Riemann hypothesis."], {0: "sunrise over horizon"}))
+    assert "visual_tropes" in found
+
+
+def test_drift_words_match_whole_words_only(env):
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    s = _ai_script(cfg, ["Setup.", "It is not a solution to the Riemann hypothesis.", "Next."])
+    words = visual_plan.settings(cfg)["drift_words"]
+    real = "A chalk diagram: horizontal and vertical axes of the complex plane, a dashed critical line."   # live run, line 51
+    assert visual_plan.drift(real, s, 3, None, words) == []
+    assert {"climber", "summit", "sunrise", "celebrating"} <= set(visual_plan.drift("Climbers celebrating on a summit at sunrise.", s, 3, None, words))

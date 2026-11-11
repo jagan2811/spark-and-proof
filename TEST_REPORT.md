@@ -6,11 +6,11 @@ Date: 2026-11-11.
 
 ```
 D:\Youtube\.venv\Scripts\python.exe -m pytest tests -q
-237 passed
+252 passed
 ```
 
 - 192 tests in `tests/test_pipeline.py` (existing; 3 updated to the new rules).
-- 44 new tests in `tests/test_architecture.py`, and 1 new test in `tests/test_pipeline.py`.
+- 59 new tests in `tests/test_architecture.py`, and 1 new test in `tests/test_pipeline.py`.
 - 0 failures, 0 skipped.
 
 **No test used real credits or reached YouTube.** The suite runs with `DRY_RUN=1` and a temporary database and
@@ -153,6 +153,11 @@ lines; the two cut lines' clips went to `unused/`. The database and the real fol
 ## Writing upgrade
 
 Seven tests; the full mapping to the requested scenarios is in `docs/WRITING_UPGRADE.md`, section 6.
+
+## Script-aware visuals
+
+19 tests; the mapping to the requested cases is in `docs/VISUALS.md`. A live run on five real lines of video #3 is
+described there too.
 
 ## Not verified
 

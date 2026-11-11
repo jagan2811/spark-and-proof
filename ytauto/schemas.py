@@ -472,3 +472,71 @@ class TitlePlan(BaseModel):
     secondary_keywords: list[str]
     search_phrases: list[str]   # 3 phrases people type, for checking the competition
     opening_sentence: str       # a natural first line for the description
+
+
+
+# ---------------------------------------------------------------- script-aware visuals (stages/visual_plan.py)
+
+class VideoContext(BaseModel):
+    """What the whole video is about, so a single sentence is never read on its own."""
+    topic: str
+    central_question: str
+    main_subject: str
+    domain: str                    # e.g. "AI research", "deep-sea biology", "structural engineering"
+    entities: list[str]            # people, institutions, papers, products, species, missions named in the script
+    objects: list[str]             # real things that can be shown: instruments, hardware, documents, places
+    mechanisms: list[str]          # the processes the video explains
+    locations: list[str]
+    visual_world: str              # the environments that belong in this video (one or two sentences)
+    off_limits: list[str]          # stock tropes that would mislead here (e.g. mountains for an AI paper)
+
+
+class SceneCard(BaseModel):
+    """The plan for one line's AI clip. Code assembles the prompt from these fields, subject first."""
+    line: int
+    scene_purpose: str             # what this moment does in the story
+    main_subject: str              # the real subject of THIS line, from the narration and the video context
+    action: str                    # what the subject is doing, visibly
+    visual_type: str               # literal | explanatory | metaphorical
+    metaphor_from_script: str      # metaphorical only: the narration's own words that make the metaphor; else ""
+    environment: str
+    required_elements: list[str]
+    forbidden_elements: list[str]
+    camera: str                    # one slow move
+    method: str                    # flow | graphic: a diagram card would explain it better than video
+
+
+class SceneCards(BaseModel):
+    cards: list[SceneCard]
+
+
+class PromptCheck(BaseModel):
+    """Gate 1, from a reviewer that did not write the prompt."""
+    line: int
+    subject_match: int             # 0-10: does the prompt show the subject the narration is about?
+    action_match: int
+    context_match: int             # does it belong in this video and next to its neighbouring scenes?
+    scientific_accuracy: int
+    visual_clarity: int
+    overall_relevance: int         # 0-100
+    unrelated_elements: list[str]
+    misleading_elements: list[str]
+    reason: str
+
+
+class PromptChecks(BaseModel):
+    checks: list[PromptCheck]
+
+
+class ClipCheck(BaseModel):
+    """Gate 2: the clip that was actually made, from frames across its whole length."""
+    subject_visible: int           # 0-10
+    action_visible: int
+    elements_present: int
+    matches_narration: int
+    coherent: int                  # no glitches, melting objects, garbled shapes, black blocks
+    overall_relevance: int         # 0-100
+    unrelated_elements: list[str]
+    misleading_elements: list[str]
+    defects: list[str]
+    reason: str

@@ -16,7 +16,7 @@ from .llm import LLM
 from .schemas import Script
 from .stages import analytics, assets, captions, graphics, metadata, qa, render, review, scorer, shorts, upload, virality, voice
 from .stages import brief as brief_stage
-from .stages import realign, research
+from .stages import realign, research, visual_plan
 from .stages import thumbnail_plan, title_plan
 from .stages import script as script_stage
 
@@ -186,6 +186,11 @@ def produce(cfg: Config, db: DB, llm: LLM, video: dict) -> bool:
             [{"shot": i, "line": s["line"], "visual": s["visual"], "origin": s.get("origin"), "source": s.get("source_key"),
               "start": s.get("clip", {}).get("start"), "still": s.get("still")} for i, s in enumerate(shots)], indent=1), encoding="utf-8")
 
+    # Gate 2: every Flow clip saved since the last run is checked against the scene it was made for, from frames across
+    # the whole clip, before any of it is used. A rejected clip is moved aside and its line asks for a new one.
+    if not cfg.dry_run and (bad := visual_plan.check_new_clips(cfg, llm, script, d)):
+        db.note(video["id"], "AI clip(s) rejected: " + "; ".join(f"line {i}: {why[:120]}" for i, why in bad.items())[:500])
+
     # Footage: pick, review every shot as the viewer will see it, swap out rejects; check; render; review the render.
     rounds = cfg.settings["review"]["max_rounds"]
     reject_file = d / "review_exclude.json"
@@ -217,7 +222,10 @@ def produce(cfg: Config, db: DB, llm: LLM, video: dict) -> bool:
         # Only relevant footage goes in: a line stock can't show is made in Google Flow, then the run resumes.
         if (need := review.lines_needing_clips(shots, issues)) and not cfg.dry_run:
             save_review(issues)
-            script_stage.flow_requests(cfg, llm, script, need, d / "ai_clips" / "NEEDED.md")
+            plans = visual_plan.request_clips(cfg, llm, script, need, d, script_stage.FLOW_STYLE)
+            held = [i for i in need if not plans[i]["approved"]]
+            if held:
+                db.note(video["id"], f"no relevant AI prompt after repairs for line(s) {held}: listed in NEEDED.md for you to decide")
             db.set_status(video["id"], Status.CLIPS_NEEDED, f"{len(need)} line(s) have no relevant Pixabay clip: make them "
                           "in Google Flow from ai_clips/NEEDED.md, then approve to resume")
             return False

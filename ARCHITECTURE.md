@@ -34,6 +34,7 @@ ideas ──► IDEA_PROPOSED ──you──► IDEA_APPROVED ──► researc
 | Script scoring, fact check, revision | `stages/scorer.py` | the judges, the fact check, the curiosity audit, the bounded rewrite loop |
 | Titles and thumbnails | `stages/title_plan.py`, `stages/thumbnail_plan.py`, `stages/metadata.py` | scored candidates, A/B pairs, the thumbnail files |
 | Narration | `stages/voice.py` | one synthesis per line (Kokoro), measured timings |
+| Script-aware AI visuals | `stages/visual_plan.py` | video context, scene cards, subject-first prompts, the prompt check and the clip check |
 | Visual assets | `stages/assets.py`, `stages/graphics.py` | stock search and vetting, Flow clips from `ai_clips/`, explainer cards, licence registry |
 | Rendering | `stages/render.py` | storyboard, per-shot clips (in parallel), audio mix and levelling |
 | Technical QA | `stages/qa.py`, `stages/evidence.py` | file, streams, duration, loudness, black and frozen frames, speech against captions |
@@ -163,7 +164,8 @@ what depends on it.
 | Weak hook, storytelling, payoff | script judges | script loop | script only (before your approval) |
 | Factual problem | fact check | script loop (blocking) or you | script only |
 | Off-topic stock shot | footage review | clip added to `review_exclude.json`, another is picked | that shot |
-| Line with no usable stock | footage review | `ai_clips/NEEDED.md`; you make the clip in Flow | that line |
+| Line with no usable stock | footage review | scene card, checked prompt (Gate 1) in `ai_clips/NEEDED.md`; you make the clip in Flow | that line |
+| Saved Flow clip off-subject or broken | Gate 2 (`visual_plan.check_new_clips`) | moved to `ai_clips/rejected/`, the line asks again with the reason | that line |
 | Flow clip shorter than its line | planned in `assets.make_shots` | played slowly across the line | nothing extra |
 | Weak title or thumbnail | virality packaging items | `package()` again with the reviewer's notes | titles and thumbnails only |
 | Label problem | footage review | fix the line's on-screen text | labels; narration is kept |

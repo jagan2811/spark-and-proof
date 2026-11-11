@@ -164,6 +164,16 @@ def _habits(r: dict, lines: list) -> list[tuple[str, str]]:
         out.append(("questions", f"{len(questions)} of {len(lines)} lines are questions (lines {_lines_text(questions[:12])}"
                                  f"{'...' if len(questions) > 12 else ''}); keep the ones that sharpen the mystery and "
                                  "turn the rest into statements."))
+    from .visual_plan import DEFAULTS as VISUAL_DEFAULTS, mentions
+    tropes = []
+    for i, l in enumerate(lines):
+        near = " ".join(low[max(0, i - 1):i + 2])
+        if [w for w in r.get("drift_words", VISUAL_DEFAULTS["drift_words"])
+                if mentions(w, l.visual or "") and not mentions(w, near)]:
+            tropes.append(i)
+    if tropes:
+        out.append(("visual_tropes", f"Lines {_lines_text(tropes)}: the visual note is a mood shot (mountain, sunrise, "
+                                     "forest, road...) the narration doesn't mention; show the line's real subject."))
     stacked = [i for i, t in enumerate(low) if len(ATTRIBUTION.findall(t)) > r["max_attributions"]]
     if stacked:
         out.append(("attributions", f"Lines {_lines_text(stacked)}: the sourcing is stacked in one sentence; attribute "

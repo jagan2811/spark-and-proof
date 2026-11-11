@@ -29,7 +29,7 @@ Only one `run` works at a time. A second one exits at once and says so.
 |---|---|---|
 | `SCRIPT_NEEDS_REVIEW` | The script did not pass within the limits. `script_review.md` ends with why the loop stopped. | Edit or `improve <id>`, or `approve <id>` to accept it as it is |
 | `EVALUATION_FAILED` | A judge, the fact check or the audit could not finish, so nothing was scored | `improve <id>` to evaluate again. `approve <id> --accept-unevaluated` accepts it unscored |
-| `CLIPS_NEEDED` | Some lines have no usable stock footage; the list is `ai_clips/NEEDED.md` | Make the clips in Google Flow, save them in `ai_clips/`, `approve <id>` |
+| `CLIPS_NEEDED` | Some lines have no usable stock footage; the list is `ai_clips/NEEDED.md`. Every prompt in it passed the relevance check; lines under "Needs your decision" didn't | Make the clips in Google Flow, save them in `ai_clips/`, `approve <id>`. Each clip is checked before it is used; a rejected one is moved to `ai_clips/rejected/` with the reason |
 | `QA_FAILED` | A check failed; `checklist.md` and `virality.md` say which | Fix it, then `retry <id>` |
 | "paused: it failed 3 times in a row" | The same stage errored on 3 runs | Fix the cause, then `retry <id>` |
 | "Upload blocked" | The approval no longer matches the files, or a gate is not passed | `virality <id>` to rescore, then `approve <id>` |

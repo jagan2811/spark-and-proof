@@ -35,6 +35,18 @@ A backup of the code, config and database from before these changes is in `backu
   claims; `approve <id> --accept-unsourced` accepts them and records that you did.
 - **The project is a git repository.** Secrets, the database, media, models and backups are ignored.
 
+### Script-aware visuals (see docs/VISUALS.md)
+
+- **Flow prompts are planned from the whole script**: a video context, then a scene card per line (subject, action,
+  literal / explanatory / metaphorical, required and forbidden elements) written with the lines either side.
+- **The prompt is assembled in code, subject first, style last.**
+- **Gate 1**: every prompt is reviewed before it reaches `NEEDED.md`; code applies the thresholds, refuses metaphors
+  the narration doesn't use and stock tropes the script never mentions, and repairs at most twice.
+- **Gate 2**: every clip you save is checked from six frames across its length against its scene before it is used;
+  a rejected clip goes to `ai_clips/rejected/` and the line asks again with the reason.
+- **Stock notes no longer drift to mood shots**, and the footage reviewer no longer passes any "clear metaphor".
+- New `visuals` settings; every card, prompt and check is logged to `_review/visual_log.jsonl`.
+
 ### Writing upgrade (see docs/WRITING_UPGRADE.md)
 
 - **`config/style_guide.md`**: one style guide, read by the writer, every rewrite and every judge.

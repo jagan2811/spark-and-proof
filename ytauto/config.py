@@ -72,6 +72,8 @@ SETTING_LIMITS = [
     ("review", "max_rounds", 1, 20), ("pipeline", "max_stage_failures", 1, 20),
     ("llm", "parallel", 1, 8), ("render", "workers", 1, 16), ("render", "fps", 1, 120),
     ("render", "width", 16, 7680), ("render", "height", 16, 4320),
+    ("visuals", "min_relevance", 1, 100), ("visuals", "min_subject", 0, 10), ("visuals", "min_accuracy", 0, 10),
+    ("visuals", "max_prompt_repairs", 0, 5), ("visuals", "max_clip_attempts", 1, 10), ("visuals", "clip_frames", 2, 12),
 ]
 
 

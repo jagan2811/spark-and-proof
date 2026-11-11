@@ -26,7 +26,8 @@ FOOTAGE_PROBLEMS = {"off_topic", "cutout", "illustration", "people", "animal", "
 
 AFTER_RENDER = {"A1", "A2", "A3", "P1", "F1"}   # checklist items that need final.mp4
 
-REVIEW_RULES_SHORT = """- off_topic: shows neither the note's subject nor a clear visual metaphor for it
+REVIEW_RULES_SHORT = """- off_topic: doesn't show the note's subject. A metaphor counts only when the narration itself makes it; a mood
+  shot (mountains, sky, sunrise, forest, road, door, city skyline) under a technical line is off_topic
 - cutout: a product cut-out on a plain white or transparent background, or a broken, striped or glitched picture
 - illustration: a cartoon, illustration, 3D character or AI-looking artwork
 - people: a posed model or glamour shot, or people that have nothing to do with the note
@@ -41,7 +42,9 @@ clean, not whether it looks AI-made. Its small "Veo" mark in the bottom-right co
 REVIEW_RULES = """You are the final quality reviewer for '{channel}', an evidence-based science channel.
 Each image is a contact sheet of numbered frames (#n under each frame) from one video. The list below gives,
 for each shot number, the script's visual note and the narration it plays under. Report ONLY shots with a problem:
-- off_topic: shows neither the note's subject nor a clear visual metaphor for the narration
+- off_topic: doesn't show what the narration is about. A metaphor counts only when the narration itself makes it
+  ("take out one brick" can show bricks); a mood shot (mountains, sky, sunrise, forest, road, door, city skyline)
+  under a line about research, data, code or a technical idea is off_topic, however pretty
 - cutout: a product cut-out on a plain white or transparent background, or a broken, striped or glitched picture
 - illustration: a cartoon, illustration, 3D character or AI-looking artwork
 - people: a posed model or glamour shot, or people that have nothing to do with the line
@@ -50,8 +53,8 @@ for each shot number, the script's visual note and the narration it plays under.
   and white/yellow words is the channel's intended on-screen label: that is fine.)
 - label: that label is cut off, unreadable, or its words are garbled
 - other: anything else a viewer would find jarring
-Be strict about cut-outs, illustrations, glamour shots and burned-in subtitles. Be fair to sensible metaphors
-(sprinters for a relay, a tape measure for height) and to establishing shots of the right place.
+Be strict about cut-outs, illustrations, glamour shots and burned-in subtitles. Be fair to metaphors the
+narration itself uses and to establishing shots of the right place.
 A dark navy card with a faint grid and clean text is the channel's own explainer graphic: flag it only if its
 text is cut off, unreadable or contradicts the narration.
 A shot marked [AI clip] is a deliberate, disclosed AI-generated clip: judge whether it fits the line and looks

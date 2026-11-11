@@ -245,25 +245,37 @@ def dramatize(cfg: Config, llm: LLM, script: Script) -> Script:
 
 
 def revisualize(cfg: Config, llm: LLM, script: Script, lines: list[int]) -> int:
-    """New visual notes for lines stock footage couldn't cover ("valve cutaway animation"), written from the
-    narration so the footage still fits. Only `visual` changes; narration, delivery and labels stay. Returns
-    how many lines changed."""
+    """New visual notes for lines stock footage couldn't cover, written from the line, its neighbours and the video's
+    title, so the footage stays on the subject. A new note that brings in a stock trope (a mountain, a sunrise, a
+    forest path) nothing in the script mentions is refused and the old note kept. Returns how many lines changed."""
+    from . import visual_plan
     all_lines = script.lines()
+    words = visual_plan.settings(cfg)["drift_words"]
+    rows = []
+    for i in lines:
+        n = visual_plan.neighbours(script, i)
+        rows.append(f"Line {i} [{n['section']}]: before \"{n['before'][:140]}\" | THIS LINE \"{n['now']}\" | after "
+                    f"\"{n['after'][:140]}\" | old note: {all_lines[i].visual}")
     prompt = (
-        "The stock video library had no usable footage for these lines' visual "
-        "notes. For each line, write a new visual note: 3-6 words naming a real, filmable subject or scene that fits "
-        "what the narration says. If the narration names a real species, vehicle, place or instrument, name it "
-        "literally if stock video could show it; otherwise a "
-        "related object, place, process or a clear real-world metaphor that stock footage shows. No diagrams, "
-        "animation, cutaways or text. Keep it different from the old note.\n\n"
-        + "\n".join(f"Line {i}: narration \"{all_lines[i].narration}\" | old visual note: {all_lines[i].visual}" for i in lines))
-    result = llm.parse(system="You plan stock footage for an educational science channel.", prompt=prompt,
-                       schema=VisualFixes, effort=cfg.settings["llm"]["judge_effort"], fake=lambda: VisualFixes(fixes=[]))
+        f"Video: {script.title}. The stock video library had no usable footage for these lines' visual notes. For each "
+        "line, write a new visual note: 3-6 words naming something real and filmable from THIS video's subject that a "
+        "stock library is likely to have: the actual object, instrument, place, document, screen, lab or process the "
+        "line is about, or the closest real thing from the same field. Words like breakthrough, success, problem, "
+        "journey or discovery are tone, not subject. A metaphor only if the narration itself uses it. Never a mood "
+        "shot (mountains, sky, sunrise, sunset, forests, roads, doors, city skylines) unless the line is about that "
+        "place. Keep it different from the old note.\n\n" + "\n".join(rows))
+    result = llm.parse(system="You plan stock footage for an evidence-led science channel. The script decides the subject.",
+                       prompt=prompt, schema=VisualFixes, effort=cfg.settings["llm"]["judge_effort"],
+                       fake=lambda: VisualFixes(fixes=[]))
     changed = 0
     for f in result.fixes:
-        if f.line in lines and f.visual.strip() and f.visual.strip() != all_lines[f.line].visual:
-            all_lines[f.line].visual = f.visual.strip()   # lines() returns the script's own line objects
-            changed += 1
+        new = f.visual.strip()
+        if f.line not in lines or not new or new == all_lines[f.line].visual:
+            continue
+        if visual_plan.drift(new, script, f.line, None, words):
+            continue   # a trope the script never mentions: the old note stays
+        all_lines[f.line].visual = new   # lines() returns the script's own line objects
+        changed += 1
     return changed
 
 
@@ -290,29 +302,10 @@ def literal_visuals(cfg: Config, llm: LLM, script: Script) -> int:
 
 
 def flow_requests(cfg: Config, llm: LLM, script: Script, lines: list[int], out: Path) -> None:
-    """Writes a Google Flow prompt for each line with no relevant stock clip, named as make_shots expects."""
-    all_lines = script.lines()
-    prompt = (
-        "Stock video has nothing relevant for these lines. For each, write a text-to-video prompt, 2-3 sentences: one "
-        "filmable scene that shows what the narration says, with one slow camera move. Never show text, logos or faces. "
-        "Don't invent facts or show a specific real person. Put the prompt in `visual`.\n\n"
-        + "\n".join(f"Line {i}: {all_lines[i].narration}" for i in lines))
-    result = llm.parse(system="You write video generation prompts for an educational science channel.", prompt=prompt,
-                       schema=VisualFixes, effort=cfg.settings["llm"]["judge_effort"], fake=lambda: VisualFixes(fixes=[]))
-    prompts = {f.line: f.visual.strip() for f in result.fixes}
-    doc = [f"# Clips to make in Google Flow: {len(lines)}\n",
-           "Veo 3.1 Lite, 16:9, 8 seconds. Save each clip in this folder under its name.\n"]
-    for i in lines:
-        doc += [f"## line_{i:03d}.mp4\n", f"Narration: {all_lines[i].narration}\n",
-                f"```text\n{prompts.get(i) or all_lines[i].visual} {FLOW_STYLE}\n```\n"]
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("\n".join(doc), encoding="utf-8")
-    # Every prompt is kept (NEEDED.md is rewritten per request), so a made clip is reviewed against what it was made
-    # to show, not against the line's stock-search note.
-    store = out.parent / "prompts.json"
-    known = json.loads(store.read_text(encoding="utf-8")) if store.exists() else {}
-    known.update({f"line_{i:03d}": prompts.get(i) or all_lines[i].visual for i in lines})
-    store.write_text(json.dumps(known, indent=1, ensure_ascii=False), encoding="utf-8")
+    """Google Flow prompts for lines with no relevant stock clip, through scene cards and the relevance check
+    (stages/visual_plan.py). Kept for callers of the old name."""
+    from . import visual_plan
+    visual_plan.request_clips(cfg, llm, script, lines, out.parent.parent, FLOW_STYLE)
 
 
 def spoken(text: str, pronunciations) -> str:

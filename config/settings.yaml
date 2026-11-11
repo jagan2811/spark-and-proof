@@ -94,6 +94,14 @@ virality:                  # pre-publish Virality Score (docs/VIRALITY_CHECKLIST
     ai_voice_requires: true        # the AI narrator voice counts as realistic synthetic content
     unclear_origins: []            # origins a human must judge (e.g. intro if it is made in Flow)
 
+visuals:                   # AI clips: scene cards, the prompt check (Gate 1) and the clip check (Gate 2)
+  min_relevance: 85        # a prompt or clip scoring under this (0-100) is not used
+  min_subject: 8           # ... or showing the line's subject less than this (0-10)
+  min_accuracy: 8          # ... or a prompt this likely to mislead (scientific accuracy 0-10)
+  max_prompt_repairs: 2    # rewrites of a failing prompt before the line is left to you
+  max_clip_attempts: 3     # rejected clips for one line before the last one is kept for you to judge
+  clip_frames: 6           # frames sampled across a clip for the clip check
+
 pipeline:
   max_stage_failures: 3    # a stage that fails this many times in a row for a video is paused, not retried
                            # on every run; resume with: python -m ytauto retry <id>
