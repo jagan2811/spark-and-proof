@@ -6,11 +6,11 @@ Date: 2026-11-11.
 
 ```
 D:\Youtube\.venv\Scripts\python.exe -m pytest tests -q
-257 passed
+259 passed
 ```
 
 - 192 tests in `tests/test_pipeline.py` (existing; 3 updated to the new rules).
-- 64 new tests in `tests/test_architecture.py`, and 1 new test in `tests/test_pipeline.py`.
+- 66 new tests in `tests/test_architecture.py`, and 1 new test in `tests/test_pipeline.py`.
 - 0 failures, 0 skipped.
 
 **No test used real credits or reached YouTube.** The suite runs with `DRY_RUN=1` and a temporary database and
@@ -167,6 +167,8 @@ described there too.
 | `test_the_diagnosis_uses_evidence_and_refuses_to_conclude_on_tiny_samples` | Video #1's real numbers give distribution, opening and storytelling; 40 views, 3 hours or 400 impressions are named as too little to judge |
 | `test_a_studio_number_is_used_for_ctr_and_never_zero` | Recorded Studio numbers are used and raise confidence |
 | `test_shorts_are_not_demand_for_a_documentary_and_one_channel_is_not_enough` | A 50-second Short is not a signal; one channel is `thin_demand`; two channels can be recommended |
+| `test_a_low_ctr_on_enough_impressions_names_packaging` | Video #1's real Studio numbers name packaging; 6.5% doesn't |
+| `test_thumbnails_are_not_dimmed_and_shade_only_behind_bright_text_areas` | Full brightness kept; shade only behind bright text areas |
 | `test_the_roadmap_line_is_banned_and_no_longer_asked_for` | Video #2's real roadmap line is caught; the framework no longer asks for it |
 
 All analytics calls in tests are stubs. The diagnosis was also run on live data for the audit (read-only).

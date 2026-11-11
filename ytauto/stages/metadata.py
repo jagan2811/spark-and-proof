@@ -4,7 +4,7 @@ from __future__ import annotations
 import textwrap
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+from PIL import ImageStat, Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 from .. import niche
 from ..config import Config
@@ -117,11 +117,30 @@ def _fit_thumb_text(text: str, max_w: int = 600, max_h: int = 420) -> tuple[str,
     return best[1], best[2]
 
 
-def thumbnails(texts: list[str], background: Path, out_dir: Path, brightness: float = 0.55,
+def text_scrim(img: Image.Image, box: tuple[int, int, int, int]) -> Image.Image:
+    """A soft dark shade behind the text only, as strong as the picture under the text needs: none on an already dark
+    area, more on a bright one. The rest of the picture keeps its full brightness (a dimmed thumbnail reads as dull in
+    the feed; both early videos had one and earned 2.6-2.7% CTR)."""
+    x0, y0, x1, y1 = box
+    region = img.convert("L").crop((max(0, x0), max(0, y0), min(img.width, x1), min(img.height, y1)))
+    lum = ImageStat.Stat(region).mean[0] if region.width and region.height else 0
+    alpha = int(max(0, min(170, (lum - 70) * 1.3)))   # dark area (luminance 70 or less): no shade at all
+    if not alpha:
+        return img
+    mask = Image.new("L", img.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((x0 - 40, y0 - 30, x1 + 60, y1 + 40), radius=60, fill=alpha)
+    shade = Image.new("RGBA", img.size, (0, 0, 0, 255))
+    shade.putalpha(mask.filter(ImageFilter.GaussianBlur(45)))
+    out = img.copy()
+    out.alpha_composite(shade)
+    return out
+
+
+def thumbnails(texts: list[str], background: Path, out_dir: Path, brightness: float = 1.0,
                backgrounds: list[Path | None] | None = None, brightnesses: list[float] | None = None) -> list[str]:
-    """1280x720 JPEGs: darkened background (a subject photo, else an unlabelled shot), big white text with a
-    soft shadow on the left half. `backgrounds` gives a background per thumbnail (a concept's own image); an empty
-    text draws no words, for a concept whose picture says it alone."""
+    """1280x720 JPEGs: the background at full brightness (a subject photo, else an unlabelled shot), big white text
+    on the left half with a shade behind it only where the picture is bright. `backgrounds` gives a background per
+    thumbnail (a concept's own image); an empty text draws no words, for a concept whose picture says it alone."""
     names = []
     for i, text in enumerate(texts or ["Explained"], 1):
         bg = (backgrounds[i - 1] if backgrounds and i - 1 < len(backgrounds) and backgrounds[i - 1] else background)
@@ -133,6 +152,8 @@ def thumbnails(texts: list[str], background: Path, out_dir: Path, brightness: fl
             names.append(name)
             continue
         wrapped, f = _fit_thumb_text(text.upper())
+        tb = ImageDraw.Draw(img).multiline_textbbox((60, 70), wrapped, font=f, spacing=8, stroke_width=4)
+        img = text_scrim(img, tb)
         shadow = Image.new("RGBA", img.size, (0, 0, 0, 0))
         ImageDraw.Draw(shadow).multiline_text((66, 82), wrapped, font=f, fill=(0, 0, 0, 200), spacing=8)
         img.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(10)))

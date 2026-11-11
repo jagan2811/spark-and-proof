@@ -61,16 +61,32 @@ for. That's a choice, not an error, but it means every view depends on browse an
 #4's (Pac-Man) is a single 50-second Short with 4.57M views. A Short's views say little about appetite for a 14-minute
 documentary, yet their huge views-per-subscriber ratios made those topics look like big opportunities. Fixed.
 
-**6. Packaging (title and thumbnail) cannot be judged yet.** YouTube's API refuses impressions and CTR for this
-channel (HTTP 400). Without impressions it is impossible to tell "few people were shown it" from "people were shown
-it and didn't click". These numbers are in YouTube Studio (Analytics > Reach).
+**6. Packaging: CTR is low, on enough impressions to count** (YouTube Studio, lifetime, read 2026-11-11):
+
+| | Impressions | CTR | Views | Unique viewers |
+|---|---|---|---|---|
+| #1 | 1.5K | 2.7% | 152 | 66 |
+| #2 | 1.1K | 2.6% | 66 | 37 |
+
+- **YouTube tested each video on day one and then stopped.** Impressions jump to about 1,200 and 900 within the
+  first day and barely grow after. The first-day audience didn't click or stay enough to earn more.
+- **About 40 and 29 views came from impressions** (impressions x CTR). The rest came from links, the channel page and
+  repeat plays: 152 views from 66 people is 2.3 views per person. Some of those repeat views are probably your own
+  checks, which would also pull the retention curves down. Treat the retention numbers as rough.
+- **Both thumbnails are dark.** The pipeline dimmed every stock background to 55% brightness, and both photos were dark
+  already (a night skyline, a murky swamp). Fixed: the picture keeps full brightness and only the text gets a shade,
+  when the area under it is bright. The gain on these two photos is modest because the photos themselves are dark.
+- **"NO PIPE SEES 57 BAR"** needs the viewer to know what a bar is to make sense in one second. "THE THIRD ONE
+  VANISHED" is clearer.
+- **Video #3 uses your bright custom image.** Its CTR at 7 days is a first, informal comparison: one video, so a hint,
+  not proof.
 
 ### By category
 
 | Category | Verdict | Evidence |
 |---|---|---|
 | A. Distribution | Likely, mostly channel stage | 3 subscribers; browse and suggested only; search 2-4% |
-| B. Packaging | **Unknown** | CTR and impressions unavailable through the API |
+| B. Packaging | **Yes** | 2.7% and 2.6% CTR on 1.5K and 1.1K impressions; dark, dimmed thumbnails; impressions stop after day one |
 | C. Opening | **Yes** | bottom third of similar videos at 10%; 12-17 point falls within 10 seconds; roadmap lines inside drops |
 | D. Storytelling | **Yes** | bottom 10% of similar videos by the midpoint on both videos |
 | E. Content-market fit | Possible | topics chosen from Shorts signals; one from a single Short |
@@ -88,6 +104,8 @@ it and didn't click". These numbers are in YouTube Studio (Analytics > Reach).
 | Traffic sources and relative retention are collected with every snapshot | Neither was collected; both decided this diagnosis | `analytics.fetch` |
 | A funnel diagnosis per video, with sample-size limits (100 views, 1,000 impressions, 48 hours) | So low numbers are never over-read | `analytics.diagnose`, `performance.md`, `python -m ytauto diagnose` |
 | `python -m ytauto studio <id> --impressions N --ctr X` records Studio's numbers | The API won't provide them | CLI |
+| The diagnosis names packaging when CTR is under 4% on 1,000+ impressions | Videos #1 and #2 | `analytics.diagnose` |
+| Thumbnails are no longer dimmed; a shade goes behind the text only where needed | Both thumbnails were dimmed to 55% | `metadata.thumbnails`, `metadata.text_scrim`, `pipeline` |
 | Video #3's publish time corrected from YouTube's record, and checked automatically from now on | It still held the scheduled slot | `analytics.collect`, `actual_publish` |
 
 ## What I did not change, and why
@@ -104,10 +122,11 @@ it and didn't click". These numbers are in YouTube Studio (Analytics > Reach).
 
 ## What to do next
 
-1. **Record impressions and CTR from Studio** for videos #1 and #2 (Analytics > Reach, lifetime), with
-   `python -m ytauto studio 1 --impressions N --ctr X`, and the same for 4. Then `python -m ytauto diagnose` can say
-   whether packaging is a problem.
-2. **Fix the openings first** on the next video: no roadmap line, and the first 10 seconds must already pay something
-   off. The two biggest falls of all are in the first 10 seconds.
-3. **Judge video #3 at 7 days**, not before.
+1. **Packaging and openings together.** Both are now evidenced. For the next video:
+   - a bright, single-subject thumbnail image (your own, as on video #3, or a concept image from `thumbnail_plan.md`);
+   - thumbnail words a newcomer understands in one second;
+   - an opening whose first 10 seconds already pay something off, with no roadmap line.
+2. **Judge video #3 at 7 days**, not before, and record its Studio numbers with `python -m ytauto studio 6 ...`.
+3. **Don't re-watch your own published videos** more than needed: every replay counts as a view and pulls down the
+   retention you are trying to measure. Watch the local `final.mp4` instead.
 4. **Pick the next topic from long-form demand** across at least two channels (now enforced).

@@ -1,7 +1,11 @@
 # Titles and thumbnails
 
-How packaging is made and checked today. It was not redesigned in the growth audit, because there is no CTR data yet
-showing it's the bottleneck (see GROWTH_AUDIT.md). Record Studio's impressions and CTR first.
+How packaging is made and checked. Studio's numbers for the first two videos (2.7% and 2.6% CTR on 1.5K and 1.1K
+impressions) show packaging is part of the problem; see GROWTH_AUDIT.md.
+
+**Since 2026-11-11:** backgrounds are no longer dimmed. The picture keeps its full brightness, and a soft shade goes
+behind the text only when the area under it is bright (`metadata.text_scrim`). A dark source photo still makes a dark
+thumbnail: prefer a bright, single-subject image.
 
 ## Titles (`stages/title_plan.py`)
 

@@ -1094,3 +1094,27 @@ def test_the_roadmap_line_is_banned_and_no_longer_asked_for(env):
     assert "by the end, you'll" in _habits_found(cfg, _habit_script(cfg, [real]))["banned_phrases"]
     assert "by the end" not in niche.storytelling_text(cfg.niche).lower().replace("know by the end", "")
     assert "never announce what the viewer will know by the end" in niche.storytelling_text(cfg.niche)
+
+
+def test_a_low_ctr_on_enough_impressions_names_packaging():
+    from ytauto.stages import analytics
+    now = datetime(2026, 11, 11, 18, tzinfo=timezone.utc)
+    v = {"id": 1, "publish_at": "2026-11-01T15:00:13Z"}
+    m = {"views": 152, "traffic_sources": {"SUBSCRIBER": 76, "RELATED_VIDEO": 50, "YT_SEARCH": 6}, "relative_retention": [[0.1, 0.35], [0.5, 0.08]]}
+    dx = analytics.diagnose(v, m, {"impressions": 1500, "ctr": 2.7}, now)          # video #1's real Studio numbers
+    assert "B. packaging" in dx["stages"] and any("CTR 2.7%" in e for e in dx["evidence"]) and dx["confidence"] == "medium"
+    assert "B. packaging" not in analytics.diagnose(v, m, {"impressions": 1500, "ctr": 6.5}, now)["stages"]
+
+
+def test_thumbnails_are_not_dimmed_and_shade_only_behind_bright_text_areas(tmp_path):
+    from PIL import Image
+    from ytauto.stages import metadata
+    bright = Image.new("RGBA", (1280, 720), (240, 240, 240, 255))
+    shaded = metadata.text_scrim(bright, (60, 70, 600, 300))
+    assert shaded.getpixel((200, 150))[0] < 200 and shaded.getpixel((1200, 650))[0] == 240   # shade behind the text only
+    dark = Image.new("RGBA", (1280, 720), (30, 30, 40, 255))
+    assert metadata.text_scrim(dark, (60, 70, 600, 300)).getpixel((200, 150)) == (30, 30, 40, 255)   # dark: untouched
+    Image.new("RGB", (1280, 720), (200, 120, 60)).save(tmp_path / "bg.jpg")
+    metadata.thumbnails(["Short text"], tmp_path / "bg.jpg", tmp_path)
+    corner = Image.open(tmp_path / "thumb_1.jpg").getpixel((1250, 700))
+    assert abs(corner[0] - 200) < 8                                            # the picture keeps its full brightness

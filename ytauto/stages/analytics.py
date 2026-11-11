@@ -109,6 +109,8 @@ TRAFFIC_NAMES = {"SUBSCRIBER": "browse (home and subscription feeds)", "RELATED_
                  "SHORTS": "Shorts feed", "END_SCREEN": "end screens"}
 MIN_VIEWS = 100          # fewer views than this: retention shape is noise
 MIN_IMPRESSIONS = 1000   # fewer impressions than this: CTR is noise
+CTR_FLOOR = 4.0          # % on 1,000+ impressions: below this the packaging is worth working on (YouTube puts most
+                         # channels between 2% and 10%; it varies with traffic source, so this flags, never proves)
 MIN_HOURS = 48           # younger than this: YouTube is still testing the video
 
 
@@ -140,6 +142,10 @@ def diagnose(v: dict, m: dict | None, studio: dict | None = None, now: datetime 
         out["evidence"].append(f"only {imp:,} impressions: YouTube showed it to very few people, so CTR ({ctr}%) is too small a sample to judge")
     elif ctr is not None:
         out["evidence"].append(f"{imp:,} impressions at {ctr:.1f}% CTR")
+        if ctr < CTR_FLOOR:
+            out["stages"].append("B. packaging")
+            out["evidence"].append(f"CTR {ctr:.1f}% is under {CTR_FLOOR:g}% on enough impressions to count: the title and "
+                                   "thumbnail aren't earning the click often enough")
     src = m.get("traffic_sources") or {}
     total = sum(src.values()) or 0
     if total:

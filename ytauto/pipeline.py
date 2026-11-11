@@ -87,7 +87,7 @@ def produce(cfg: Config, db: DB, llm: LLM, video: dict) -> bool:
             # each on the image made from its own prompt when you've saved one (thumb_concept_<n>.jpg).
             tplan = thumbnail_plan.ensure(cfg, llm, script, meta["titles"], d, feedback + [f"rejected: {a}" for a in avoid])
             picks = thumbnail_plan.chosen_concepts(tplan)
-            level = 1.0 if custom.exists() else 0.55
+            level = 1.0   # never dim the whole picture; metadata.thumbnails shades only behind the text
             if picks:
                 meta["thumbnail_texts"] = [c["text"] for c in picks]
                 meta["thumbnail_concepts"] = [{k: c[k] for k in ("index", "approach", "score", "text", "central_idea")} for c in picks]

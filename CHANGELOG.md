@@ -46,6 +46,9 @@ A backup of the code, config and database from before these changes is in `backu
 - **Analytics**: missing numbers are stored as unknown, not zero; traffic sources and relative retention are collected;
   `diagnose` names the funnel stage with sample-size limits; `studio` records Studio's impressions and CTR; real
   publish times are read from YouTube.
+- **Packaging confirmed from Studio** (2.7% and 2.6% CTR on 1.5K and 1.1K impressions): thumbnails are no longer
+  dimmed to 55%; a shade goes behind the text only where the picture is bright. The diagnosis names packaging when CTR
+  is under 4% on 1,000+ impressions.
 - Guides: docs/GROWTH_AUDIT.md, ANALYTICS_FEEDBACK.md, TOPIC_RESEARCH_GUIDE.md, TITLE_THUMBNAIL_GUIDE.md.
 
 ### Script-aware visuals (see docs/VISUALS.md)
