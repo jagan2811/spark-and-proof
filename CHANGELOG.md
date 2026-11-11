@@ -35,6 +35,14 @@ A backup of the code, config and database from before these changes is in `backu
   claims; `approve <id> --accept-unsourced` accepts them and records that you did.
 - **The project is a git repository.** Secrets, the database, media, models and backups are ignored.
 
+### Research stage
+
+- **Every video is researched on the web before its brief** (`stages/research.py`). One Claude call with web search
+  and page reading collects sources with short verbatim quotes; code then fetches each page and checks the quotes are
+  really there. Saved as `research.md`; the brief cites its links and the fact check checks against it.
+- **`research <id>`** redoes the research for a video already past the brief (then `improve <id>` re-checks the script).
+- Web tools are given to that one call only; every other Claude call still runs with no tools.
+
 ### Second pass (remaining modules)
 
 - **Three virality judge runs, decided by majority** (`virality.judge_runs` 2 to 3). A critical item goes to you only

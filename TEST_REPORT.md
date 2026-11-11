@@ -6,11 +6,11 @@ Date: 2026-11-11.
 
 ```
 D:\Youtube\.venv\Scripts\python.exe -m pytest tests -q
-221 passed in 90 s
+226 passed in 104 s
 ```
 
 - 192 tests in `tests/test_pipeline.py` (existing; 3 updated to the new rules).
-- 28 new tests in `tests/test_architecture.py`, and 1 new test in `tests/test_pipeline.py`.
+- 33 new tests in `tests/test_architecture.py`, and 1 new test in `tests/test_pipeline.py`.
 - 0 failures, 0 skipped.
 
 **No test used real credits or reached YouTube.** The suite runs with `DRY_RUN=1` and a temporary database and
@@ -126,7 +126,22 @@ written during tests. No video was uploaded, changed or deleted by any test.
 
 Two existing tests now set `virality.judge_runs` explicitly, since the default changed from 2 to 3.
 
+## Research stage
+
+| Test | Shows that |
+|---|---|
+| `test_quotes_are_checked_against_the_page` | A real quote is confirmed; one changed number is not; a blocked page or a PDF is flagged, not trusted; footnote marks are ignored |
+| `test_research_flows_into_the_brief_and_the_fact_check` | One research call with web tools, saved and reused; the brief gets the URL; the fact check sees the checked quote |
+| `test_research_problems_are_named` | A source without a URL, a finding citing a missing source, and a misquote are each reported |
+| `test_web_tools_are_given_only_to_the_research_call` | The research call gets WebSearch and WebFetch; a normal call gets no tools; the API provider refuses web research |
+| `test_the_brief_stage_runs_research_first` | A run on an approved idea writes research.md before the brief |
+
+No test fetches a real page or searches the web: page fetches and the Claude call are faked.
+
 ## Not verified
+
+- **The research stage has not run live yet.** Web search quality, how many sources it finds, how many quotes match
+  their pages, and the Claude usage it costs are unknown until the first real run.
 
 - **No live run has exercised the new script loop.** Its limits are proven with stubs. The first real script written
   after this change (video #4) is the first live test.

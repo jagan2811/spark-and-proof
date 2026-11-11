@@ -433,13 +433,18 @@ def topic_potential(cfg: Config, video: dict, today: date | None = None) -> dict
 
 # ---------------------------------------------------------------- facts
 
-def evidence_for(video: dict, brief: Brief | None) -> str:
-    """What the script's facts may rest on: the brief's claims and any research saved with the idea."""
+def evidence_for(video: dict, brief: Brief | None, d: Path | None = None) -> str:
+    """What the script's facts may rest on: the brief's claims, any research saved with the idea, and the video's web
+    research (media/<id>/research.json, with which quotes were found on their pages)."""
     parts = [f"[{c.id}] ({c.status}) {c.text} | source: {c.source}" + (f" | note: {c.note}" if c.note else "")
              for c in brief.claims] if brief else []
     for sig in (video.get("idea") or {}).get("signals", []):
         if isinstance(sig, dict) and sig.get("research_dossier"):
             parts.append(sig["research_dossier"])
+    if d is not None:
+        from . import research
+        if web := research.load_text(d):
+            parts.append(web)
     return "\n".join(parts)
 
 
@@ -837,7 +842,7 @@ def write_and_improve(cfg: Config, db: DB, llm: LLM, video: dict, start: Script 
     used_before = db.rewrite_count(video["id"], REWRITE_LABELS)
     budget = s["max_attempts"] if force else max(0, min(s["max_attempts"], s["max_total_rewrites"] - used_before))
     plan = brief_stage.load(d)
-    evidence = evidence_for(video, plan)
+    evidence = evidence_for(video, plan, d)
     cache: dict = {}
     levels = [c.evidence_level for c in plan.claims] if plan else []
     draft = script_stage.lock_title(video, start) if start is not None else \

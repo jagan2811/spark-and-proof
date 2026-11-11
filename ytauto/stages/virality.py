@@ -427,7 +427,7 @@ class Ctx:
 def gate_facts(x: Ctx) -> tuple[str, str, str]:
     """Every claim mapped to the brief and research dossier. CONTRADICTED fails; a critical claim that is
     UNSUPPORTED or NEEDS_HUMAN_REVIEW, or no evidence to check against, needs you."""
-    src = scorer.evidence_for(x.video, brief_stage.load(x.d)) if x.video else ""
+    src = scorer.evidence_for(x.video, brief_stage.load(x.d), x.d) if x.video else ""
     if not src.strip():
         x.claims = []
         return REVIEW, "NOT_CHECKED: no brief or research dossier to check the claims against", "check the facts yourself or add research"

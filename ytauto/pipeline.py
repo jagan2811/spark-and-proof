@@ -16,6 +16,7 @@ from .llm import LLM
 from .schemas import Script
 from .stages import analytics, assets, captions, graphics, metadata, qa, render, review, scorer, shorts, upload, virality, voice
 from .stages import brief as brief_stage
+from .stages import research
 from .stages import thumbnail_plan, title_plan
 from .stages import script as script_stage
 
@@ -354,9 +355,13 @@ def run_once(cfg: Config, db: DB, llm: LLM, log: Callable[[str], None] = print) 
 
     for v in db.by_status(Status.IDEA_APPROVED):
         def plan(v=v):
-            b = brief_stage.make(cfg, llm, v, analytics.lessons_for_writer(cfg, db))
-            path = brief_stage.save(cfg.video_dir(v["id"]), b)
-            problems = brief_stage.problems(b)
+            d = cfg.video_dir(v["id"])
+            found = research.ensure(cfg, llm, v, d)   # web sources first, so the brief can cite them
+            db.note(v["id"], f"web research: {found['sources']} source(s), {found['confirmed']} confirmed on their pages"
+                    + (f"; failed: {found['error'][:200]}" if found["error"] else ""))
+            b = brief_stage.make(cfg, llm, v, analytics.lessons_for_writer(cfg, db), found["text"])
+            path = brief_stage.save(d, b)
+            problems = [f"research: {p}" for p in found["problems"]] + brief_stage.problems(b)
             db.set_status(v["id"], Status.BRIEF_READY, f"brief: {path}" + (f"; problems: {'; '.join(problems)}" if problems else ""))
             approvals.notify(db.get(v["id"]), f"Brief #{v['id']} ready: {path}\nApprove: python -m ytauto approve {v['id']}")
             log(f"#{v['id']} brief ready" + (f" with problems: {problems}" if problems else ""))

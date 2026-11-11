@@ -118,16 +118,20 @@ class LLM:
             raise LLMError(f"Unknown llm.provider '{self.provider}': use 'api' or 'claude_code'")
 
     def parse(self, *, system: str, prompt: str, schema: type[T], effort: str, fake: Callable[[], T],
-              images: list[Path] | None = None) -> T:
-        """`images` (JPEG/PNG files) are shown to the model with the prompt, e.g. frames to review."""
+              images: list[Path] | None = None, web: bool = False) -> T:
+        """`images` (JPEG/PNG files) are shown to the model with the prompt, e.g. frames to review. `web` lets the model
+        search the web and read pages while answering (research only; Claude Code provider)."""
         if self.cfg.dry_run:
             return fake()
+        if web and not self.cli:
+            raise LLMError("Web research needs llm.provider: claude_code (the API path has no web tools configured)")
         deadline, retried = time.time() + NET_OUTAGE_WAIT_S, False
         while True:   # a dropped connection is waited out instead of failing hours of work
             try:
                 began = time.time()
                 _USAGE.value = {}
-                out = (self._parse_cli if self.cli else self._parse_api)(system, prompt, schema, effort, images or [])
+                out = (self._parse_cli(system, prompt, schema, effort, images or [], web) if self.cli
+                       else self._parse_api(system, prompt, schema, effort, images or []))
                 _log_time(effort, time.time() - began, len(prompt), len(images or []), schema.__name__, getattr(_USAGE, 'value', {}))
                 return out
             except LLMError as e:
@@ -174,7 +178,8 @@ class LLM:
             raise LLMError(f"No structured output returned; request id {response._request_id}")
         return response.parsed_output
 
-    def _parse_cli(self, system: str, prompt: str, schema: type[T], effort: str, images: list[Path] = ()) -> T:
+    def _parse_cli(self, system: str, prompt: str, schema: type[T], effort: str, images: list[Path] = (),
+                   web: bool = False) -> T:
         """One non-interactive Claude Code turn: no MCP, no saved session, JSON-schema output, and no tools
         except Read when there are images (copied into the empty working directory for it to open)."""
         args = [
@@ -184,8 +189,8 @@ class LLM:
             "--system-prompt", system,
             "--model", self.model,
             "--effort", effort,
-            "--tools", "Read" if images else "",
-            *(["--allowedTools", "Read"] if images else []),
+            "--tools", ",".join(tools := (["Read"] if images else []) + (["WebSearch", "WebFetch"] if web else [])),
+            *(["--allowedTools", ",".join(tools)] if tools else []),
             "--strict-mcp-config",
             "--no-session-persistence",
         ]

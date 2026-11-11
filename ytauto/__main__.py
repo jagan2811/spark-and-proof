@@ -37,6 +37,8 @@ def main() -> None:
     im.add_argument("--rounds", type=int, default=3)
     im.add_argument("--patience", type=int, default=2, help="rejected rewrites in a row before stopping")
     im.add_argument("--force", action="store_true", help="go past scoring.max_total_rewrites for this video")
+    rs = sub.add_parser("research", help="(re)do a video's web research; the fact check uses it from then on")
+    rs.add_argument("id", type=int)
     tl = sub.add_parser("title", help="lock a video's title (kept through rewrites; first title option)")
     tl.add_argument("id", type=int)
     tl.add_argument("title")
@@ -115,6 +117,21 @@ def main() -> None:
                                          patience=args.patience, attempts=args.rounds, force=args.force)
         fresh = db.get(args.id)
         print(f"#{args.id} quality {score} -> {fresh['status']} (review: {cfg.video_dir(args.id) / 'script_review.md'})")
+    elif args.cmd == "research":
+        from .stages import research
+        v = db.get(args.id)
+        if not v:
+            raise SystemExit(f"No video {args.id}")
+        found = research.ensure(cfg, LLM(cfg), v, cfg.video_dir(args.id), force=True)
+        if found["error"]:
+            raise SystemExit(f"Research failed: {found['error']}")
+        db.note(args.id, f"web research redone: {found['sources']} source(s), {found['confirmed']} confirmed on their pages")
+        print(f"#{args.id}: {found['sources']} sources, {found['confirmed']} confirmed on their pages. "
+              f"Read {cfg.video_dir(args.id) / 'research.md'}")
+        for p in found["problems"]:
+            print(f"  - {p}")
+        if v["status"] in (Status.SCRIPT_READY, Status.SCRIPT_NEEDS_REVIEW, Status.EVALUATION_FAILED, Status.NEEDS_HUMAN):
+            print(f"The script's fact check uses it next time: python -m ytauto improve {args.id}")
     elif args.cmd == "title":
         from .stages import title_plan
         v = db.get(args.id)

@@ -16,7 +16,7 @@ is uploaded.
 | Step | Command | What happens | Then |
 |---|---|---|---|
 | 1 | `ideas` | Proposes ideas with a topic score | `approve <id>` the one you want |
-| 2 | `run` | Writes the research brief (`media/<id>/brief.md`) | Read it, `approve <id>` |
+| 2 | `run` | Researches the topic on the web (`research.md`), then writes the brief (`brief.md`) | Read both, `approve <id>` |
 | 3 | `run` | Writes the script and runs the bounded improvement loop | Read `script_review.md`, `approve <id>` |
 | 4 | `run` | Narration, footage, checks, render, checks again | Watch `final.mp4`, `approve <id>` |
 | 5 | `run` | Uploads private with a scheduled publish time | Make it public in YouTube Studio if you want it sooner |
@@ -44,6 +44,7 @@ Only one `run` works at a time. A second one exits at once and says so.
 | `approve <id> [--title N] [--thumb N] [--accept-unsourced]` | Pass the current checkpoint. A brief with claims that have no URL or DOI needs `--accept-unsourced` |
 | `reject <id> [note]` | Drop a video |
 | `improve <id> [--rounds N] [--patience N] [--force]` | More rewrite rounds on a script not yet approved. Stops at `scoring.max_total_rewrites` for the video unless `--force` |
+| `research <id>` | Redo a video's web research. The script's fact check uses it from then on (`improve <id>` to re-check) |
 | `title <id> "<title>"` | Lock a title; it survives every rewrite |
 | `retry <id>` | Re-render a `QA_FAILED` video, or resume a paused stage |
 | `virality <id>` | Rescore the finished video |
@@ -94,6 +95,7 @@ The file is checked at startup; a wrong type or a value outside its range stops 
 
 | File | What it is |
 |---|---|
+| `research.md` | Web sources, each quote marked found or not found on its page, findings, and what couldn't be found |
 | `brief.md` | Claims, sources, story concepts, hooks, outline |
 | `script_review.md` | Scores, every version tried, and why the rewrite loop stopped |
 | `_review/revision_plan_<n>.json` | The consolidated plan sent to the writer in rewrite n |

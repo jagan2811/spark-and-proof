@@ -131,6 +131,33 @@ class Beat(BaseModel):
     payoff: str = ""
 
 
+class ResearchSource(BaseModel):
+    """One source found on the web for a video, with words copied exactly from it."""
+    id: int
+    url: str
+    title: str
+    publisher: str           # publication, agency, journal or site
+    author: str              # person or organization; "" if not given
+    published: str           # date as the page gives it, or "unknown"
+    source_type: str         # one of niche.SOURCE_TYPES
+    excerpts: list[str]      # up to 3 passages copied word for word from the page, each 40 words or fewer
+
+
+class ResearchFinding(BaseModel):
+    """Something the video could say, and which sources back it."""
+    claim: str
+    source_ids: list[int]
+    evidence_level: str      # one of niche.EVIDENCE_LEVELS
+    note: str                # disagreement between sources, limits, or "" if none
+
+
+class ResearchDossier(BaseModel):
+    summary: str
+    sources: list[ResearchSource]
+    findings: list[ResearchFinding]
+    gaps: list[str]          # what the video needs that no reliable source was found for
+
+
 class Brief(BaseModel):
     claims: list[Claim]
     concepts: list[Concept]

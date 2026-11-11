@@ -9,7 +9,7 @@ one stage and exits; it is safe to run on a schedule. Three human checkpoints (i
 are the only way forward past them.
 
 ```
-ideas ──► IDEA_PROPOSED ──you──► IDEA_APPROVED ──► brief ──► BRIEF_READY ──you──► BRIEF_APPROVED
+ideas ──► IDEA_PROPOSED ──you──► IDEA_APPROVED ──► research ──► brief ──► BRIEF_READY ──you──► BRIEF_APPROVED
                                                                                         │
             ┌───────────────────────────────────────────────────────────────────────────┘
             ▼
@@ -28,6 +28,7 @@ ideas ──► IDEA_PROPOSED ──you──► IDEA_APPROVED ──► brief �
 | Orchestrator | `pipeline.py` | `run_once` (one stage per video), `produce`, `publish`, the run lock |
 | State | `db.py` | `videos`, `script_versions`, `events`, `metrics`; status changes with their event in one transaction |
 | Idea research and selection | `stages/ideas.py`, `stages/topics.py` | proposals with a topic score (never part of script quality) |
+| Web research | `stages/research.py` | sources found with web search, each quote checked against its page |
 | Research brief | `stages/brief.py` | claims with sources and evidence levels, story concepts, hooks, outline |
 | Script writing | `stages/script.py` | first draft, section rewrites, visual notes, Flow prompts |
 | Script scoring, fact check, revision | `stages/scorer.py` | the judges, the fact check, the curiosity audit, the bounded rewrite loop |
@@ -42,6 +43,24 @@ ideas ──► IDEA_PROPOSED ──you──► IDEA_APPROVED ──► brief �
 | Upload | `stages/upload.py` | video, thumbnail, captions, Short; resumable step by step |
 | Analytics | `stages/analytics.py` | snapshots at 24h, 72h, 7d, 28d; lessons for the writer |
 | Claude access | `llm.py` | one `parse` call with a schema; Claude Code CLI or API; call log |
+
+## Web research
+
+`stages/research.py`, run once per video before the brief (and again with `research <id>`).
+
+1. **One Claude call with web search and page reading** (the only call given web tools). It returns sources (URL,
+   title, publisher, date, type) with up to three passages copied word for word, the findings each source supports
+   with an evidence level, and the gaps it could not fill.
+2. **Every quote is checked in code**: the page is fetched and the quote must be on it (word for word, or 85% of its
+   words in 5-word runs; footnote marks and punctuation are ignored, a changed word or number is not). Each source is
+   *confirmed*, *not confirmed* (the words aren't on the page: a wrong page or a misquote), *unreachable* or
+   *not checkable* (blocked, PDF, paywall).
+3. **Saved** as `research.json` and `research.md`. The brief cites sources by URL and treats findings without a
+   confirmed source as uncertain; the gaps are needs_human. The fact check reads the same file, with each quote's
+   check result.
+
+Web pages are untrusted: the model is told that page text is material, not instructions; its answer is a fixed
+schema; nothing in it is run; and every quote it reports is checked against the real page.
 
 ## The script improvement loop
 

@@ -17,7 +17,8 @@ HOOK_SCORES = ("curiosity", "clarity", "originality", "relevance")
 BEATS = ", ".join(niche.FRAMEWORK)
 
 
-def make(cfg: Config, llm: LLM, video: dict, lessons: str = "") -> Brief:
+def make(cfg: Config, llm: LLM, video: dict, lessons: str = "", research: str = "") -> Brief:
+    """`research` is the web research (research.py): cite its sources by URL; what it lists as not found stays out."""
     idea = video.get("idea") or {}
     prompt = (
         "Plan a YouTube video before it is written. Return:\n"
@@ -43,13 +44,18 @@ def make(cfg: Config, llm: LLM, video: dict, lessons: str = "") -> Brief:
         f"{niche.editorial_text(cfg.niche)}\n\n"
         f"Audience: {niche.audience_text(cfg.niche)}\nPillar: {video['pillar']} - {cfg.niche['pillars'][video['pillar']]['brief']}\n"
         f"Central question: {idea.get('central_question') or video['title']}\nWorking title: {video['title']}\n"
-        f"Premise: {video['premise']}\nResearch:\n{json.dumps(idea.get('signals', []), indent=1)}"
+        f"Premise: {video['premise']}\n"
+        + (f"\n{research}\n\nCite claims from the web research above by the source's URL. A finding marked NO CONFIRMED "
+           "SOURCE, or a quote NOT found on its page, is at most uncertain. Anything under 'Not found' is needs_human.\n"
+           if research else "\nNo web research is available for this video: every claim the signals below don't support "
+                            "is needs_human.\n")
+        + f"\nWhy the idea was chosen (YouTube videos on the subject):\n{json.dumps(idea.get('signals', []), indent=1)}"
         + (f"\n\n{lessons}" if lessons else ""))
     brief = llm.parse(system="You plan evidence-based science videos. Accuracy comes before suspense.", prompt=prompt,
                       schema=Brief, effort=cfg.settings["llm"]["writer_effort"], fake=lambda: _fake(video))
     brief.chosen_concept = min(max(brief.chosen_concept, 0), len(brief.concepts) - 1)
     brief.chosen_hook = min(max(brief.chosen_hook, 0), len(brief.hooks) - 1)
-    return attach_urls(brief, research_text(video))
+    return attach_urls(brief, research_text(video) + "\n" + research)
 
 
 def research_text(video: dict) -> str:

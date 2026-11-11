@@ -87,7 +87,7 @@ The script loop was already limited to 3 rewrites **per run**. What was not limi
 
 | # | Finding | Where | Evidence | Status |
 |---|---|---|---|---|
-| F32 | **There is no research stage.** The brief is written from the idea's signals (YouTube video titles and view counts) plus a hand-written dossier when one exists, and is told to use only that. On a topic without a dossier every claim comes from the model's memory with no link, so the fact check can verify almost nothing. Video #4: 62 of 72 claims unverifiable. | `stages/brief.py` `make` | Verified in production | **Open**, the largest remaining gap (see Recommendations) |
+| F32 | **There is no research stage.** The brief is written from the idea's signals (YouTube video titles and view counts) plus a hand-written dossier when one exists, and is told to use only that. On a topic without a dossier every claim comes from the model's memory with no link, so the fact check can verify almost nothing. Video #4: 62 of 72 claims unverifiable. | `stages/brief.py` `make` | Verified in production | Fixed: `stages/research.py` (web research with quotes checked against their pages) |
 | F33 | With no `YOUTUBE_API_KEY` in a live run, idea research silently used three built-in sample videos as its "research signals". | `stages/ideas.py` `find_outliers` | Verified in code | Fixed (stops with the reason) |
 | F34 | A channel with a hidden subscriber count was treated as having 1,000, so any of its videos with 10,000 views looked like a 10x outlier. | `stages/ideas.py` `find_outliers` | Verified in code | Fixed (skipped) |
 | F35 | Any arXiv link made a source a preprint, even for a paper published at a named venue. This rejected a good rewrite of video #4 (the GPT-3 paper, NeurIPS 2020). | `niche.py` `PREPRINT` | Verified in production | Fixed (`is_preprint` checks for a venue) |
@@ -128,9 +128,6 @@ licence gate fails anything without a record, unknown terms or missing attributi
 
 ## Recommendations still open
 
-0. **A research stage (F32)**, before the brief: one Claude call with web search and fetch enabled that returns
-   sources with URLs and the passages that support each claim, saved as the video's dossier. The brief then cites
-   real links and the fact check has something to check. This is the most valuable change left.
 1. **Stable line ids (F12).** Give every script line a permanent id and key clips, cards and passed footage by it.
    This is the largest remaining risk and it touches `schemas.py`, `assets.py`, `graphics.py`, `review.py`, `render.py`
    and existing media folders. It needs a migration for the videos already on disk, so it was not done in this pass.
