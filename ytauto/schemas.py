@@ -1,6 +1,7 @@
 """Structured-output schemas the LLM must return. Keep them flat and simple."""
 from __future__ import annotations
 
+from pydantic.json_schema import SkipJsonSchema
 from pydantic import BaseModel
 
 
@@ -40,6 +41,9 @@ class IdeaSlate(BaseModel):
 
 
 class ScriptLine(BaseModel):
+    # Permanent id, set by code (script.ensure_ids / carry_ids), never by the model: files kept per line (Flow clips,
+    # cards, passed footage) follow it when lines are cut or moved. Hidden from the schema the model answers in.
+    id: SkipJsonSchema[str] = ""
     narration: str
     visual: str             # stock-search query or image prompt for this line
     on_screen_text: str     # empty string when none

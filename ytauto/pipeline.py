@@ -16,7 +16,7 @@ from .llm import LLM
 from .schemas import Script
 from .stages import analytics, assets, captions, graphics, metadata, qa, render, review, scorer, shorts, upload, virality, voice
 from .stages import brief as brief_stage
-from .stages import research
+from .stages import realign, research
 from .stages import thumbnail_plan, title_plan
 from .stages import script as script_stage
 
@@ -28,6 +28,10 @@ def produce(cfg: Config, db: DB, llm: LLM, video: dict) -> bool:
     reaches you only if every checklist item passes."""
     d = cfg.video_dir(video["id"])
     script = Script.model_validate(video["script"])
+    if script_stage.ensure_ids(script):   # a script from before line ids: number them once, in place
+        db.update(video["id"], script=script.model_dump())
+    if moved := realign.run(d, script):   # lines cut, added or moved since the files were numbered: renumber them
+        db.note(video["id"], moved[:500])
     script_sha = script_stage.voice_hash(script)
     old = video.get("timings") or {}
     if old.get("script_sha") == script_sha and (d / "voice.mp3").exists():

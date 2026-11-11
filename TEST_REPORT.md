@@ -6,11 +6,11 @@ Date: 2026-11-11.
 
 ```
 D:\Youtube\.venv\Scripts\python.exe -m pytest tests -q
-226 passed in 104 s
+230 passed
 ```
 
 - 192 tests in `tests/test_pipeline.py` (existing; 3 updated to the new rules).
-- 33 new tests in `tests/test_architecture.py`, and 1 new test in `tests/test_pipeline.py`.
+- 37 new tests in `tests/test_architecture.py`, and 1 new test in `tests/test_pipeline.py`.
 - 0 failures, 0 skipped.
 
 **No test used real credits or reached YouTube.** The suite runs with `DRY_RUN=1` and a temporary database and
@@ -137,6 +137,18 @@ Two existing tests now set `virality.judge_runs` explicitly, since the default c
 | `test_the_brief_stage_runs_research_first` | A run on an approved idea writes research.md before the brief |
 
 No test fetches a real page or searches the web: page fetches and the Claude call are faked.
+
+## Stable line ids
+
+| Test | Shows that |
+|---|---|
+| `test_rewrites_keep_the_ids_of_the_lines_they_came_from` | Unchanged and edited lines keep their ids, a new line gets a new one, a cut id disappears, model-supplied ids are ignored |
+| `test_cutting_a_line_moves_every_per_line_file_with_its_line` | Clips, prompts, cards and passed footage all follow their lines; the cut line's clip and prompt are kept in `unused/` |
+| `test_moving_lines_cannot_overwrite_a_clip` | Two lines swapping places swap their clips without one overwriting the other |
+| `test_production_renumbers_before_anything_else` | Production gives old scripts ids once, then renumbers before narration |
+
+Checked on a copy of video #3's real folder with two lines cut: all 35 remaining clips and all 19 cards followed their
+lines; the two cut lines' clips went to `unused/`. The database and the real folder were not touched.
 
 ## Not verified
 

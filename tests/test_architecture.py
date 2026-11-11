@@ -553,3 +553,100 @@ def test_the_brief_stage_runs_research_first(env):
     d = cfg.video_dir(vid)
     assert (d / "research.json").exists() and (d / "research.md").exists() and db.get(vid)["status"] == Status.BRIEF_READY
     assert any("web research: 1 source(s)" in e["note"] for e in db.events(vid))
+
+
+# ---------------------------------------------------------------- stable line ids
+
+def _lines_script(cfg, texts):
+    from tests.test_pipeline import _script
+    return _script([("The Spark", [(t, "") for t in texts[:2]]), ("Middle", [(t, "") for t in texts[2:-1]]),
+                    ("The Proof", [(texts[-1], "")])])
+
+
+def test_rewrites_keep_the_ids_of_the_lines_they_came_from(env):
+    cfg, _, _ = env
+    old = _lines_script(cfg, ["Why do ghosts hunt?", "Nobody told them to.", "Blinky aims at your tile.",
+                              "Pinky aims four tiles ahead of you.", "Inky watches Blinky.", "The end."])
+    st.ensure_ids(old)
+    ids = [l.id for l in old.lines()]
+    assert all(ids) and len(set(ids)) == len(ids)
+    new = old.model_copy(deep=True)
+    lines = new.sections[1].lines
+    lines[0].narration = "Blinky always aims straight at your tile."          # edited: keeps its id
+    del lines[1]                                                               # cut
+    lines.insert(1, type(lines[0])(narration="Something completely different about arcade hardware.", visual="v", on_screen_text=""))
+    for l in new.lines():
+        l.id = "x"                                                             # whatever the model returned is ignored
+    got = st.carry_ids(old, new)
+    after = [l.id for l in got.lines()]
+    assert after[:2] == ids[:2] and after[2] == ids[2]                         # unchanged and edited lines keep theirs
+    assert after[3] not in ids and ids[3] not in after                         # the new line is new; the cut id is gone
+    assert after[4:] == ids[4:]
+
+
+def _video_dir(tmp_path):
+    d = tmp_path / "v"
+    (d / "ai_clips").mkdir(parents=True)
+    (d / "_review").mkdir()
+    for n in (1, 3, 4):
+        (d / "ai_clips" / f"line_{n:03d}.mp4").write_bytes(f"clip for line {n}".encode())
+    (d / "ai_clips" / "prompts.json").write_text(json.dumps({f"line_{n:03d}": f"prompt {n}" for n in (1, 3, 4)}))
+    (d / "graphics.json").write_text(json.dumps({"symbol": "", "lines": {"2": {"line": 2, "title": "card 2"},
+                                                                         "4": {"line": 4, "title": "card 4"}}}))
+    (d / "_review" / "footage_ok.json").write_text(json.dumps(["0:px1", "2:px2", "4:px4"]))
+    (d / "ai_clips" / "NEEDED.md").write_text("old numbers")
+    return d
+
+
+def test_cutting_a_line_moves_every_per_line_file_with_its_line(env, tmp_path):
+    from ytauto.stages import realign
+    cfg, _, _ = env
+    script = _lines_script(cfg, [f"line {n}" for n in range(6)])
+    st.ensure_ids(script)
+    d = _video_dir(tmp_path)
+    assert realign.run(d, script) == ""                                       # first time: the files match as they are
+    cut = script.model_copy(deep=True)
+    del cut.sections[0].lines[1]                                               # line 1 goes; 2..5 become 1..4
+    summary = realign.run(d, cut)
+    assert "1 cut" in summary
+    clips = d / "ai_clips"
+    assert (clips / "unused" / "line_001.mp4").read_bytes() == b"clip for line 1"   # the cut line's clip is kept aside
+    assert (clips / "line_002.mp4").read_bytes() == b"clip for line 3"        # each clip follows its line
+    assert (clips / "line_003.mp4").read_bytes() == b"clip for line 4" and not (clips / "line_004.mp4").exists()
+    assert json.loads((clips / "prompts.json").read_text()) == {"line_002": "prompt 3", "line_003": "prompt 4"}
+    assert json.loads((clips / "unused" / "prompts.json").read_text()) == {"line_001": "prompt 1"}
+    cards = json.loads((d / "graphics.json").read_text())["lines"]
+    assert cards == {"1": {"line": 1, "title": "card 2"}, "3": {"line": 3, "title": "card 4"}}   # the bug from video #3
+    assert json.loads((d / "_review" / "footage_ok.json").read_text()) == ["0:px1", "1:px2", "3:px4"]
+    assert not (clips / "NEEDED.md").exists() and (d / "_review" / "NEEDED_before_renumbering.md").exists()
+    assert realign.run(d, cut) == ""                                           # done once; nothing moves again
+
+
+def test_moving_lines_cannot_overwrite_a_clip(env, tmp_path):
+    from ytauto.stages import realign
+    cfg, _, _ = env
+    script = _lines_script(cfg, [f"line {n}" for n in range(6)])
+    st.ensure_ids(script)
+    d = _video_dir(tmp_path)
+    realign.run(d, script)
+    swapped = script.model_copy(deep=True)
+    mid = swapped.sections[1].lines
+    mid[0], mid[1] = mid[1], mid[0]                                            # lines 2 and 3 swap places
+    realign.run(d, swapped)
+    clips = d / "ai_clips"
+    assert (clips / "line_002.mp4").read_bytes() == b"clip for line 3" and not (clips / "line_003.mp4").exists()
+    assert (clips / "line_004.mp4").read_bytes() == b"clip for line 4" and (clips / "line_001.mp4").exists()
+
+
+def test_production_renumbers_before_anything_else(env, monkeypatch):
+    from ytauto.stages import realign
+    cfg, db, llm = env
+    vid = db.create_video(Status.SCRIPT_APPROVED, pillar="how_it_works", title="t", premise="p", idea={},
+                          script=_lines_script(cfg, [f"line {n}" for n in range(6)]).model_dump())
+    seen = []
+    monkeypatch.setattr(realign, "run", lambda d, script: seen.append([l.id for l in script.lines()]) or "")
+    monkeypatch.setattr(pipeline.voice, "synthesize", lambda *a: (_ for _ in ()).throw(RuntimeError("stop here")))
+    with pytest.raises(RuntimeError, match="stop here"):
+        pipeline.produce(cfg, db, llm, db.get(vid))
+    stored = [l["id"] for s in db.get(vid)["script"]["sections"] for l in s["lines"]]
+    assert seen == [stored] and all(stored)                                    # ids given once, then renumbering ran first

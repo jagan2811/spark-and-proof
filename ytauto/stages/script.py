@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import hashlib
+import uuid
+import difflib
 import json
 import re
 from pathlib import Path
@@ -68,6 +70,47 @@ def _system(cfg: Config) -> str:
     )
 
 
+def ensure_ids(script: Script) -> bool:
+    """Gives every line without an id (or with a duplicate) a new one. True if anything changed."""
+    seen, changed = set(), False
+    for line in script.lines():
+        if not line.id or line.id in seen:
+            line.id, changed = uuid.uuid4().hex[:8], True
+        seen.add(line.id)
+    return changed
+
+
+def carry_ids(old: Script, new: Script) -> Script:
+    """A rewrite's lines inherit the ids of the lines they came from: the same narration first, then the most similar
+    (60% or more), each old id used once. Lines that are really new get new ids. Ids the model returned are ignored."""
+    ensure_ids(old)
+    olds = [(l.narration.strip(), l.id) for l in old.lines()]
+    new = new.model_copy(deep=True)
+    for line in new.lines():
+        line.id = ""
+    used: set[str] = set()
+    for line in new.lines():
+        same = next((i for text, i in olds if text == line.narration.strip() and i not in used), None)
+        if same:
+            line.id = same
+            used.add(same)
+    for line in new.lines():
+        if line.id:
+            continue
+        best, at = 0.0, None
+        for text, i in olds:
+            if i in used:
+                continue
+            m = difflib.SequenceMatcher(None, line.narration, text)
+            if m.real_quick_ratio() > best and m.quick_ratio() > best and (r := m.ratio()) > best:
+                best, at = r, i
+        if at and best >= 0.6:
+            line.id = at
+            used.add(at)
+    ensure_ids(new)
+    return new
+
+
 def _with_outro(cfg: Config, script: Script) -> Script:
     """Ends every script with the channel's fixed outro line (idempotent across rewrites)."""
     outro = cfg.niche["signature_outro"]
@@ -101,8 +144,10 @@ def write(cfg: Config, llm: LLM, video: dict, brief: Brief | None = None, lesson
         + (f"\n\nThe title is chosen: \"{locked}\". Use it exactly, and make sure the script delivers what it promises."
            if (locked := locked_title(video)) else "")
     )
-    return lock_title(video, _with_outro(cfg, llm.parse(system=_system(cfg), prompt=prompt, schema=Script,
+    script = lock_title(video, _with_outro(cfg, llm.parse(system=_system(cfg), prompt=prompt, schema=Script,
                                                         effort=cfg.settings["llm"]["writer_effort"], fake=lambda: _fake_script(video))))
+    ensure_ids(script)
+    return script
 
 
 def locked_title(video: dict) -> str:
@@ -156,7 +201,7 @@ def revise_sections(cfg: Config, llm: LLM, script: Script, fixes: list[str]) -> 
                        fake=lambda: SectionRewrites(sections=[_fake_improve(script).sections[k] for k in sorted(hit)]))
     new = {s.heading: s for s in result.sections if s.lines}
     sections = [new.get(s.heading, s) if k in hit else s for k, s in enumerate(script.sections)]
-    return _with_outro(cfg, script.model_copy(update={"sections": sections}))
+    return carry_ids(script, _with_outro(cfg, script.model_copy(update={"sections": sections})))
 
 
 def improve(cfg: Config, llm: LLM, script: Script, fixes: list[str]) -> Script:
@@ -167,8 +212,8 @@ def improve(cfg: Config, llm: LLM, script: Script, fixes: list[str]) -> Script:
         "Fixes, weakest criteria first:\n" + "\n".join(f"- {f}" for f in fixes)
         + "\n\nCurrent script:\n" + script.model_dump_json(indent=1)
     )
-    return _with_outro(cfg, llm.parse(system=_system(cfg), prompt=prompt, schema=Script,
-                                      effort=cfg.settings["llm"]["writer_effort"], fake=lambda: _fake_improve(script)))
+    return carry_ids(script, _with_outro(cfg, llm.parse(system=_system(cfg), prompt=prompt, schema=Script,
+                                      effort=cfg.settings["llm"]["writer_effort"], fake=lambda: _fake_improve(script))))
 
 
 def dramatize(cfg: Config, llm: LLM, script: Script) -> Script:
@@ -186,8 +231,8 @@ def dramatize(cfg: Config, llm: LLM, script: Script) -> Script:
         f"when you split a line). Length: about {round(words * 0.97)} spoken words (now {words}); the Spark stays "
         f"at most {niche.word_targets(cfg)['hook_max']} words. Return the complete script.\n\n"
         "Script:\n" + script.model_dump_json(indent=1))
-    return _with_outro(cfg, llm.parse(system=_system(cfg), prompt=prompt, schema=Script,
-                                      effort=cfg.settings["llm"]["writer_effort"], fake=lambda: script.model_copy(deep=True)))
+    return carry_ids(script, _with_outro(cfg, llm.parse(system=_system(cfg), prompt=prompt, schema=Script,
+                                      effort=cfg.settings["llm"]["writer_effort"], fake=lambda: script.model_copy(deep=True))))
 
 
 def revisualize(cfg: Config, llm: LLM, script: Script, lines: list[int]) -> int:

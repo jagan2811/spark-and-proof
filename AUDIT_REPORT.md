@@ -52,7 +52,7 @@ The script loop was already limited to 3 rewrites **per run**. What was not limi
 | F9 | Two `run` processes could work on the same video at once (double render, double upload). | `__main__.py` `run` | Potential risk | Fixed (lock) |
 | F10 | A stage that failed was retried on every run for ever, spending Claude calls each time. | `pipeline.run_once.attempt` | Verified in code | Fixed (paused after 3) |
 | F11 | Nothing tied `final.mp4` to the script it was rendered from. After a failed render, the older file could be rescored and approved. | `publishing.py`, `pipeline.produce` | Potential risk (an 5 Nov render of an older script was on disk for 5 days) | Fixed |
-| F12 | **Everything per line is keyed by line number**: Flow clips, their prompts, explainer cards, passed footage. Cutting a line shifts them all. On 2026-11-10 fifteen cards played under the wrong narration. | `ai_clips/line_NNN.mp4`, `graphics.json`, `footage_ok.json` | Verified in production | **Open** (see Recommendations) |
+| F12 | **Everything per line is keyed by line number**: Flow clips, their prompts, explainer cards, passed footage. Cutting a line shifts them all. On 2026-11-10 fifteen cards played under the wrong narration. | `ai_clips/line_NNN.mp4`, `graphics.json`, `footage_ok.json` | Verified in production | Fixed: stable line ids and automatic renumbering (`stages/realign.py`) |
 | F13 | Sign-in crashed on a revoked token instead of starting a new login. | `youtube_auth.credentials` | Verified in production | Fixed |
 | F14 | The freeze check paired ffmpeg's start and end lines by position; one missing line invented freezes of up to 190 s. Real 3 to 7 s freezes existed too: Flow clips shorter than their line held their last frame. | `stages/evidence.py`, `stages/assets.py`, `stages/render.py` | Verified in production | Fixed |
 
@@ -128,8 +128,5 @@ licence gate fails anything without a record, unknown terms or missing attributi
 
 ## Recommendations still open
 
-1. **Stable line ids (F12).** Give every script line a permanent id and key clips, cards and passed footage by it.
-   This is the largest remaining risk and it touches `schemas.py`, `assets.py`, `graphics.py`, `review.py`, `render.py`
-   and existing media folders. It needs a migration for the videos already on disk, so it was not done in this pass.
 3. **A stage record table (F22):** one row per video and stage with input hash, output hash, start, end, retries,
    error and cost. Today the same facts are spread over events, `_review/*.json` and `llm_times.jsonl`.

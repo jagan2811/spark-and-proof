@@ -107,9 +107,8 @@ The file is checked at startup; a wrong type or a value outside its range stops 
 `llm_times.jsonl` in the project root has one line per Claude call: which evaluation, seconds, tokens, cost when the
 provider reports it, and the error if it failed.
 
-## Before you cut or add lines in an approved script
+## Cutting or adding lines in an approved script
 
-Flow clips, explainer cards and passed footage are matched to lines **by line number**. Cutting or adding a line
-shifts every number after it. Renumber `ai_clips/line_NNN.mp4`, `ai_clips/prompts.json`, `graphics.json` and
-`_review/footage_ok.json` together, or the cards and clips play under the wrong narration. (This is the open item
-F12 in [AUDIT_REPORT.md](AUDIT_REPORT.md).)
+Safe. Flow clips, explainer cards and passed footage follow their lines automatically: the next `run` renumbers them
+before anything else, moves the clips of cut lines to `ai_clips/unused/`, and notes what moved in the video's history
+(`show <id>`). Edit lines in place rather than retyping them, so each keeps its id.

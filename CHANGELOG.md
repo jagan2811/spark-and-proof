@@ -35,6 +35,13 @@ A backup of the code, config and database from before these changes is in `backu
   claims; `approve <id> --accept-unsourced` accepts them and records that you did.
 - **The project is a git repository.** Secrets, the database, media, models and backups are ignored.
 
+### Stable line ids
+
+- **Every script line has a permanent id** that survives rewrites (matched by narration) and is never set by the model.
+- **Per-line files are renumbered automatically when lines are cut, added or moved**: Flow clips, their prompts,
+  explainer cards and passed footage, all at once, at the start of the next run. Clips of cut lines go to
+  `ai_clips/unused/`. This is the fault that put 15 cards under the wrong narration on video #3.
+
 ### Research stage
 
 - **Every video is researched on the web before its brief** (`stages/research.py`). One Claude call with web search

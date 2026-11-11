@@ -62,6 +62,18 @@ ideas ──► IDEA_PROPOSED ──you──► IDEA_APPROVED ──► researc
 Web pages are untrusted: the model is told that page text is material, not instructions; its answer is a fixed
 schema; nothing in it is run; and every quote it reports is checked against the real page.
 
+## Stable line ids
+
+Every script line has a permanent `id`, set by code and hidden from the model. A rewrite's lines inherit the ids of
+the lines they came from (same narration first, then 60% similar or more); genuinely new lines get new ids.
+
+Files kept per line are numbered by line: Flow clips (`ai_clips/line_NNN.mp4`), their prompts, explainer cards
+(`graphics.json`) and passed footage (`_review/footage_ok.json`). `_review/lines.json` records which line ids those
+numbers were for. At the start of every production run (`stages/realign.py`), if the script's ids differ, all of
+them are renumbered together: each file follows its line to the line's new number, files of cut lines go to
+`ai_clips/unused/`, and an outdated `NEEDED.md` is set aside. Nothing is deleted. File names always match the
+current line numbers, so `NEEDED.md` and your clip names work as before.
+
 ## The script improvement loop
 
 `scorer.write_and_improve`. This is the only place a script is rewritten automatically.
@@ -199,5 +211,4 @@ Per-video files in `media/<id>/`: the working files, `_review/` (reviews, plans,
 
 ## Known limits
 
-See the open items in [AUDIT_REPORT.md](AUDIT_REPORT.md): per-line artifacts are still keyed by line number, and
-`produce` is one long function. `NEEDS_HUMAN` remains only for videos from before the three statuses existed.
+See the open items in [AUDIT_REPORT.md](AUDIT_REPORT.md): `produce` is one long function. `NEEDS_HUMAN` remains only for videos from before the three statuses existed.
