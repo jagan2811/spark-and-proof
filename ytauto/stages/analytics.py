@@ -75,10 +75,10 @@ def collect(cfg: Config, db: DB, llm: LLM | None = None) -> int:
         if not v["youtube_id"] or not v["publish_at"]:
             continue
         published = datetime.fromisoformat(v["publish_at"].replace("Z", "+00:00"))
+        have = db.metrics(v["id"])
         if published > now or not have:   # made public by hand, early or late? check once before measuring (1 quota unit)
             yt = yt or youtube()
             published = actual_publish(db, v, yt) or published
-        have = db.metrics(v["id"])
         due = [n for n, hours in SNAPSHOTS.items() if n not in have and (now - published).total_seconds() >= hours * 3600]
         for name in due:
             api, yt = api or analytics(), yt or youtube()

@@ -1118,3 +1118,25 @@ def test_thumbnails_are_not_dimmed_and_shade_only_behind_bright_text_areas(tmp_p
     metadata.thumbnails(["Short text"], tmp_path / "bg.jpg", tmp_path)
     corner = Image.open(tmp_path / "thumb_1.jpg").getpixel((1250, 700))
     assert abs(corner[0] - 200) < 8                                            # the picture keeps its full brightness
+
+
+def test_collect_runs_end_to_end_and_reads_the_real_publish_time(env, monkeypatch):
+    """The whole collect loop with fake YouTube services (it once crashed on a variable used before it was set)."""
+    from ytauto import youtube_auth
+    from ytauto.stages import analytics
+    cfg, db, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    vid = db.create_video(Status.SCHEDULED, pillar="p", title="t", premise="p", idea={})
+    db.update(vid, youtube_id="yt1", publish_at="2999-01-01T15:00:00Z", metadata={})
+
+    class YT:
+        def videos(self):
+            return type("V", (), {"list": lambda s, **k: type("R", (), {"execute": lambda s: {"items": [
+                {"status": {"privacyStatus": "public"}, "snippet": {"publishedAt": "2026-11-01T15:00:00Z"},
+                 "statistics": {"viewCount": "10"}}]}})()})()
+    monkeypatch.setattr(youtube_auth, "youtube", lambda: YT())
+    monkeypatch.setattr(youtube_auth, "analytics", lambda: FakeAnalytics({}))
+    age = (datetime.now(timezone.utc) - datetime(2026, 11, 1, 15, tzinfo=timezone.utc)).total_seconds() / 3600
+    due = {n for n, h in analytics.SNAPSHOTS.items() if age >= h}               # measured from the real publish time
+    assert analytics.collect(live, db) == len(due) and due
+    assert db.get(vid)["publish_at"] == "2026-11-01T15:00:00Z" and set(db.metrics(vid)) == due
