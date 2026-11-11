@@ -71,7 +71,8 @@ def attach_urls(brief: Brief, research: str) -> Brief:
     for c in brief.claims:
         if re.search(r"https?://|doi", c.source, re.I):
             continue
-        urls = [u for name, us in sources.items() if name.lower() in c.source.lower() for u in us]
+        urls = [u for name, us in sources.items() if len(name) >= 4
+                and re.search(rf"(?<![a-z0-9]){re.escape(name.lower())}(?![a-z0-9])", c.source.lower()) for u in us]
         if urls:
             c.source = f"{c.source.strip()}: " + " ; ".join(dict.fromkeys(urls))
     return brief
@@ -100,7 +101,8 @@ def problems(brief: Brief) -> list[str]:
     if unsourced:
         out.append(f"claims {unsourced[:8]} have no source")
     out += [f"claim {c.id}: {p}" for c in brief.claims for p in niche.source_problems([c.source]) if c.source.strip()]
-    pre = [c.id for c in brief.claims if c.source_type == "preprint" or niche.PREPRINT.search(c.source)]
+    pre = [c.id for c in brief.claims if (c.source_type == "preprint" and not niche.VENUE.search(c.source))
+           or niche.is_preprint(c.source)]
     if pre and not any("preprint" in (c.limitations + c.note).lower() or "peer" in (c.limitations + c.note).lower()
                        for c in brief.claims if c.id in pre):
         out.append(f"claims {pre} rest on preprints; say in their limitations that they are not yet peer-reviewed")

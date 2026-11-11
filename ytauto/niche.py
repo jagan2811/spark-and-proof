@@ -112,6 +112,17 @@ SOURCE_DOMAINS = [   # (pattern, source type), first match wins
     (re.compile(r"reuters|apnews|bbc\.|nytimes|theguardian|washingtonpost|ft\.com|economist|npr\.org|wsj\.com", re.I),
      "established_news_organizations"),
 ]
+# A published venue named alongside an arXiv (or similar) link: the paper was peer-reviewed; the link is a free copy.
+VENUE = re.compile(r"\b(neurips|nips|icml|iclr|aaai|ijcai|acl|emnlp|naacl|cvpr|iccv|eccv|siggraph|chi|kdd|"
+                   r"proceedings|conference on|journal|transactions on|communications of the acm|"
+                   r"nature|science|cell|the lancet|nejm|pnas|physical review|annals of|published in|peer[- ]reviewed)\b", re.I)
+
+
+def is_preprint(source: str) -> bool:
+    """A preprint server or the word preprint, unless the citation also names where the paper was peer-reviewed."""
+    return bool(PREPRINT.search(source or "")) and not VENUE.search(source or "")
+
+
 FAKE_SOURCE = re.compile(r"example\.(com|org)|lorem ipsum|placeholder|\bxx+\b|\b(n\.d\.|tbd|todo)\b|unknown source|"
                          r"\bcitation needed\b", re.I)
 
@@ -406,7 +417,10 @@ def brand_problems(n: dict, text: str) -> list[str]:
 
 
 def source_type(source: str) -> str:
-    return next((kind for rx, kind in SOURCE_DOMAINS if rx.search(source or "")), "other")
+    if PREPRINT.search(source or "") and not is_preprint(source):
+        return "peer_reviewed_research"   # a free arXiv copy of a paper published at a named venue
+    return next((kind for rx, kind in SOURCE_DOMAINS if rx.search(source or "")
+                 and (kind != "preprint" or is_preprint(source))), "other")
 
 
 LINK = re.compile(r"https?://\S+\.\S+|doi:\s*10\.|\b10\.\d{4,}/")
@@ -427,14 +441,14 @@ def source_problems(sources: list[str]) -> list[str]:
             out.append("an empty source")
         elif FAKE_SOURCE.search(text):
             out.append(f"a placeholder or invented-looking source: {text[:80]}")
-        elif not re.search(r"https?://\S+\.\S+|doi:\s*10\.|\b10\.\d{4,}/", text) and len(re.findall(r"[A-Za-z]{3,}", text)) < 4:
+        elif not has_link(text) and len(re.findall(r"[A-Za-z]{3,}", text)) < 4:
             out.append(f"a source with no URL or DOI and too little detail to find: {text[:80]}")
     return out
 
 
 def preprint_problems(sources: list[str], narration: str) -> list[str]:
     """If the script rests on a preprint, the narration must say it isn't peer-reviewed yet."""
-    pre = [s for s in sources if PREPRINT.search(s or "")]
+    pre = [s for s in sources if is_preprint(s)]
     if pre and not PREPRINT_SAID.search(narration or ""):
         return [f"{len(pre)} source(s) are preprints ({pre[0][:60]}), but the narration never says they are not yet peer-reviewed"]
     return []

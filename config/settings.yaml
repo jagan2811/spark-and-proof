@@ -58,7 +58,8 @@ voice:
 
 virality:                  # pre-publish Virality Score (docs/VIRALITY_CHECKLIST.md) on the rendered video
   min_score: 80            # 80-89 "strong", 90+ "excellent"; below this the video needs work before you see it
-  judge_runs: 2            # independent judge runs; every item's verdict is the majority (a tie counts as fail)
+  judge_runs: 3            # independent judge runs; every item's verdict is the majority. An odd number avoids ties
+                           # (a tie counts as fail, and on a critical item goes to you). They run at the same time.
   judge_retries: 1         # retries for a judge, fact check or packaging answer that errors or is incomplete
   auto_revise_rounds: 0    # keep 0: an approved script is never rewritten automatically (it goes back to you)
   pre_render_margin: 5     # the estimate before the render may be this far under min_score and still render;

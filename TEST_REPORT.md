@@ -6,11 +6,11 @@ Date: 2026-11-11.
 
 ```
 D:\Youtube\.venv\Scripts\python.exe -m pytest tests -q
-214 passed in 97 s
+221 passed in 90 s
 ```
 
 - 192 tests in `tests/test_pipeline.py` (existing; 3 updated to the new rules).
-- 22 new tests in `tests/test_architecture.py`.
+- 28 new tests in `tests/test_architecture.py`, and 1 new test in `tests/test_pipeline.py`.
 - 0 failures, 0 skipped.
 
 **No test used real credits or reached YouTube.** The suite runs with `DRY_RUN=1` and a temporary database and
@@ -112,13 +112,25 @@ written during tests. No video was uploaded, changed or deleted by any test.
 | The fixed Short cut | 52.0 s of picture, 51.9 s of sound (was 557.5 s of picture) |
 | The live database after the changes | Opens; all 6 videos keep their status |
 
+## Second pass
+
+| Test | Shows that |
+|---|---|
+| `test_three_judges_decide_by_majority_and_only_a_tie_is_contested` | 2-1 is a decision; a tie is contested |
+| `test_with_three_judges_one_dissent_is_outvoted_not_escalated` | One dissent on a critical item no longer blocks; two against still fail it |
+| `test_live_ideas_never_use_the_sample_signals` | No API key in a live run stops with the reason |
+| `test_hidden_subscriber_counts_are_not_outliers` | A hidden-count channel is skipped; a real outlier is kept |
+| `test_a_peer_reviewed_paper_with_an_arxiv_link_is_not_a_preprint` | A NeurIPS paper on arXiv is peer-reviewed; a bare arXiv link is a preprint |
+| `test_research_urls_attach_only_to_the_publication_named` | "AP" does not match "Apple" |
+| `test_a_video_made_public_early_is_measured_from_when_it_went_out` | Still private: nothing changes; public: the real time is used |
+
+Two existing tests now set `virality.judge_runs` explicitly, since the default changed from 2 to 3.
+
 ## Not verified
 
 - **No live run has exercised the new script loop.** Its limits are proven with stubs. The first real script written
   after this change (video #4) is the first live test.
 - **The upload-resume path has not failed for real.** It is tested with a fake YouTube client.
-- **The modules not audited in depth** (ideas, topics, analytics, title plan, licensing, brief, niche) have only
-  their existing tests.
 - **Parallel Claude calls and Pro usage limits.** Three calls at once worked on video #3; the behaviour at a usage
   limit is the existing retry path and was not triggered.
 

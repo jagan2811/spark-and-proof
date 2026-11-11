@@ -12,9 +12,8 @@ Each finding says whether it is **verified** (reproduced, seen in production dat
   in `stages/scorer.py` and `stages/script.py`.
 - Read in part (the functions on the execution path): `stages/review.py`, `stages/virality.py`, `stages/evidence.py`,
   `stages/assets.py`, `stages/graphics.py`, `stages/thumbnail_plan.py`, `stages/metadata.py`.
-- **Not audited in depth:** `stages/ideas.py`, `stages/topics.py`, `stages/analytics.py`, `stages/title_plan.py`,
-  `stages/licensing.py`, `stages/brief.py`, `niche.py`. Findings about them below are limited to what the pipeline
-  calls. They deserve their own pass.
+- Second pass, same day: `stages/ideas.py`, `stages/topics.py`, `stages/analytics.py`, `stages/title_plan.py`,
+  `stages/licensing.py`, `stages/brief.py` and `niche.py`, read end to end. Findings F32 to F40 below.
 - Evidence came from the production database (3 published videos, 121 events, 30 script versions) and from producing
   video #3 on 2026-11-10 and 11, which exposed most of the verified defects.
 
@@ -63,7 +62,7 @@ The script loop was already limited to 3 rewrites **per run**. What was not limi
 |---|---|---|---|---|
 | F15 | 10 footage rounds, each re-reviewing every shot. | `settings.yaml` `review.max_rounds`, `review.footage` | Verified | Fixed (4 rounds; unchanged clean shots are skipped) |
 | F16 | The checks before the render took about 30 minutes: every Claude call ran one after another, and the fact check was repeated on every restart. | `virality.score`, `review._review_tiles`, `virality.gate_facts` | Verified: about 4 minutes after the fix | Fixed |
-| F17 | Virality judge noise of about plus or minus 5 points against a hard line at 80. | `virality.score`, `pipeline.produce` | Verified: 70, 74, 78, 80, 83 | Mitigated (margin before the render only; the finished video still needs 80) |
+| F17 | Virality judge noise of about plus or minus 5 points against a hard line at 80. | `virality.score`, `pipeline.produce` | Verified: 70, 74, 78, 80, 83 | Mitigated (3 judge runs decided by majority; margin before the render only; the finished video still needs 80) |
 | F18 | `settings.yaml` was not validated: a wrong type or a zero limit would surface deep in a run. | `config.get_config` | Verified in code | Fixed |
 | F19 | No record of tokens, cost or duration per Claude call. | `llm.py` | Verified | Fixed (`llm_times.jsonl`) |
 | F20 | A status change and its event were two commits; no indexes; no wait on a busy database. | `db.py` | Verified in code | Fixed |
@@ -83,6 +82,24 @@ The script loop was already limited to 3 rewrites **per run**. What was not limi
 | F29 | YouTube quota errors have no backoff; they count as stage failures (now paused after 3, and resumable). | Open |
 | F30 | Making a video public outside the pipeline leaves the database saying `SCHEDULED`. | Open |
 | F31 | The test suite was one 2,200-line file. New tests are in `tests/test_architecture.py`. | Partly addressed |
+
+### Second pass: the remaining modules
+
+| # | Finding | Where | Evidence | Status |
+|---|---|---|---|---|
+| F32 | **There is no research stage.** The brief is written from the idea's signals (YouTube video titles and view counts) plus a hand-written dossier when one exists, and is told to use only that. On a topic without a dossier every claim comes from the model's memory with no link, so the fact check can verify almost nothing. Video #4: 62 of 72 claims unverifiable. | `stages/brief.py` `make` | Verified in production | **Open**, the largest remaining gap (see Recommendations) |
+| F33 | With no `YOUTUBE_API_KEY` in a live run, idea research silently used three built-in sample videos as its "research signals". | `stages/ideas.py` `find_outliers` | Verified in code | Fixed (stops with the reason) |
+| F34 | A channel with a hidden subscriber count was treated as having 1,000, so any of its videos with 10,000 views looked like a 10x outlier. | `stages/ideas.py` `find_outliers` | Verified in code | Fixed (skipped) |
+| F35 | Any arXiv link made a source a preprint, even for a paper published at a named venue. This rejected a good rewrite of video #4 (the GPT-3 paper, NeurIPS 2020). | `niche.py` `PREPRINT` | Verified in production | Fixed (`is_preprint` checks for a venue) |
+| F36 | A research URL was attached to any claim whose source contained the publication's name as a substring ("AP" inside "Apple"). | `stages/brief.py` `attach_urls` | Verified by test | Fixed |
+| F37 | A video made public before its scheduled time took no analytics snapshots until the scheduled time, and they counted from the wrong moment. | `stages/analytics.py` `collect` | Verified: video #3 | Fixed (reads the real publish time from YouTube) |
+| F38 | Two copies of the URL/DOI pattern. | `niche.py` | Verified | Fixed |
+| F39 | Analytics, title research and pillar balance count a video as published once it is uploaded and scheduled, before it is public. | `niche.distribution`, `analytics` | Verified in code | Open (minor: shifts the pillar mix by one video for about a day) |
+| F40 | LLM-written lessons (`docs/LESSONS.md`) go into every brief and script prompt. They are labelled as small samples, but nothing limits how much they steer the writer. | `analytics.lessons_for_writer` | Verified in code | Open (watch it as the log grows) |
+
+Sound on reading: topic scoring keeps research credibility as a hard flag and never mixes in views; title candidates
+are rejected in code for being misleading, too long, shouting, dated, off-brand or near-copies of what ranks; the
+licence gate fails anything without a record, unknown terms or missing attribution.
 
 ### Checked and found sound
 
@@ -111,9 +128,11 @@ The script loop was already limited to 3 rewrites **per run**. What was not limi
 
 ## Recommendations still open
 
+0. **A research stage (F32)**, before the brief: one Claude call with web search and fetch enabled that returns
+   sources with URLs and the passages that support each claim, saved as the video's dossier. The brief then cites
+   real links and the fact check has something to check. This is the most valuable change left.
 1. **Stable line ids (F12).** Give every script line a permanent id and key clips, cards and passed footage by it.
    This is the largest remaining risk and it touches `schemas.py`, `assets.py`, `graphics.py`, `review.py`, `render.py`
    and existing media folders. It needs a migration for the videos already on disk, so it was not done in this pass.
 3. **A stage record table (F22):** one row per video and stage with input hash, output hash, start, end, retries,
    error and cost. Today the same facts are spread over events, `_review/*.json` and `llm_times.jsonl`.
-6. **Three virality judge runs** in place of two would halve the tie rate; it costs one more call per evaluation (F17).

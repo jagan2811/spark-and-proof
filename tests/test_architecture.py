@@ -368,3 +368,89 @@ def test_the_three_waiting_statuses_have_their_own_way_forward(env, monkeypatch)
         assert approvals.approve(db, v, "cli", cfg=cfg) == Status.SCRIPT_APPROVED
     from ytauto.db import WAITING
     assert all(WAITING[s] for s in (Status.SCRIPT_NEEDS_REVIEW, Status.EVALUATION_FAILED, Status.CLIPS_NEEDED))
+
+
+# ---------------------------------------------------------------- 2026-11-11, second pass: the remaining modules
+
+def _vir_items(cfg, votes_by_run, critical=True):
+    from ytauto.schemas import ItemVerdict
+    from ytauto.stages import virality
+    item = {"id": "B7", "text": "t", "na": False, "critical": critical}
+    return virality.consensus(item, [ItemVerdict(id="B7", verdict=v, reason="r", fix="f") for v in votes_by_run])
+
+
+def test_three_judges_decide_by_majority_and_only_a_tie_is_contested(env):
+    from ytauto.config import _load_yaml
+    from ytauto.stages import virality
+    cfg, _, _ = env
+    assert _load_yaml("settings.yaml")["virality"]["judge_runs"] == 3 and virality._vset(cfg)["judge_runs"] == 3
+    two_one = _vir_items(cfg, ["pass", "pass", "fail"])
+    assert two_one["verdict"] == "pass" and two_one["disputed"] and not two_one["contested"]   # a decision, not a dispute
+    tie = _vir_items(cfg, ["pass", "fail"])                              # two runs, or three with one failed
+    assert tie["verdict"] == "fail" and tie["contested"]
+    honest_items = {"items": [two_one | {"cat": "B"}], "critical_disputes": []}
+    assert not [r for r in honest_items["items"] if r.get("contested", r["disputed"]) and r["critical"]]
+
+
+def test_live_ideas_never_use_the_sample_signals(env, monkeypatch):
+    from ytauto.stages import ideas
+    cfg, _, _ = env
+    monkeypatch.delenv("YOUTUBE_API_KEY", raising=False)
+    assert ideas.find_outliers(cfg)                                      # a dry run may use the samples
+    with pytest.raises(RuntimeError, match="YOUTUBE_API_KEY"):
+        ideas.find_outliers(dataclasses.replace(cfg, dry_run=False))
+
+
+def test_hidden_subscriber_counts_are_not_outliers(env, monkeypatch):
+    from ytauto.stages import ideas
+    cfg, _, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    monkeypatch.setenv("YOUTUBE_API_KEY", "test-key")
+    monkeypatch.setattr(ideas, "search_plan", lambda cfg: [("how_it_works", "pillar", "q")])
+    video = lambda vid, ch: {"id": vid, "snippet": {"channelId": ch, "title": vid, "channelTitle": ch, "publishedAt": "2026-11-01T00:00:00Z"},
+                             "statistics": {"viewCount": "500000"}, "contentDetails": {"duration": "PT10M"}}
+    answers = {"search": {"items": [{"id": {"videoId": "a"}}, {"id": {"videoId": "b"}}]},
+               "videos": {"items": [video("a", "hidden"), video("b", "small")]},
+               "channels": {"items": [{"id": "hidden", "statistics": {"hiddenSubscriberCount": True}},
+                                      {"id": "small", "statistics": {"subscriberCount": "2000"}}]}}
+    monkeypatch.setattr(ideas, "_get", lambda path, **p: answers[path])
+    assert [s["video_id"] for s in ideas.find_outliers(live)] == ["b"]  # 500,000 views on 2,000 subscribers is real
+
+
+def test_a_peer_reviewed_paper_with_an_arxiv_link_is_not_a_preprint():
+    from ytauto import niche
+    published = "Brown et al., 'Language Models are Few-Shot Learners', NeurIPS 2020, https://arxiv.org/abs/2005.14165"
+    assert not niche.is_preprint(published) and niche.source_type(published) == "peer_reviewed_research"
+    assert niche.preprint_problems([published], "No hedging here.") == []
+    assert niche.is_preprint("https://arxiv.org/abs/2401.00001") and niche.preprint_problems(["https://arxiv.org/abs/2401.00001"], "x")
+
+
+def test_research_urls_attach_only_to_the_publication_named():
+    from ytauto.stages import brief
+    plan = brief._fake({})
+    plan.claims[0].source = "Apple's press release"
+    research = "- AP, wire story: https://apnews.com/x\n- Quanta Magazine, 9 Oct: https://www.quantamagazine.org/y"
+    assert "apnews" not in brief.attach_urls(plan, research).claims[0].source   # "AP" is not inside "Apple"
+    plan.claims[0].source = "Quanta Magazine (9 Oct)"
+    assert "quantamagazine.org/y" in brief.attach_urls(plan, research).claims[0].source
+
+
+def test_a_video_made_public_early_is_measured_from_when_it_went_out(env, monkeypatch):
+    from ytauto.stages import analytics
+    cfg, db, _ = env
+    vid = db.create_video(Status.SCHEDULED, pillar="p", title="t", premise="p", idea={})
+    db.update(vid, youtube_id="yt1", publish_at="2999-01-01T15:00:00Z")
+
+    class YT:
+        def __init__(self, privacy):
+            self.privacy = privacy
+
+        def videos(self):
+            outer = self
+            return type("V", (), {"list": lambda s, **k: type("R", (), {"execute": lambda s: {"items": [
+                {"status": {"privacyStatus": outer.privacy}, "snippet": {"publishedAt": "2026-11-10T18:00:00Z"}}]}})()})()
+    assert analytics.actual_publish(db, db.get(vid), YT("private")) is None
+    assert db.get(vid)["publish_at"] == "2999-01-01T15:00:00Z"           # still scheduled: nothing changes
+    when = analytics.actual_publish(db, db.get(vid), YT("public"))
+    assert when.year == 2026 and db.get(vid)["publish_at"] == "2026-11-10T18:00:00Z"
+    assert "made public early" in db.events(vid)[-1]["note"]

@@ -35,6 +35,16 @@ A backup of the code, config and database from before these changes is in `backu
   claims; `approve <id> --accept-unsourced` accepts them and records that you did.
 - **The project is a git repository.** Secrets, the database, media, models and backups are ignored.
 
+### Second pass (remaining modules)
+
+- **Three virality judge runs, decided by majority** (`virality.judge_runs` 2 to 3). A critical item goes to you only
+  on a tie, so one dissenting judge no longer blocks a video the other two passed. The runs happen at the same time.
+- **Idea research stops when `YOUTUBE_API_KEY` is missing** in a live run, instead of using built-in sample videos.
+- **Channels with a hidden subscriber count are skipped** when looking for outliers.
+- **An arXiv copy of a paper published at a named venue (NeurIPS, a journal...) is not a preprint.**
+- **Research links attach only to the publication actually named.**
+- **A video you make public early is measured from when it went out.**
+
 ### Statuses
 
 - **`NEEDS_HUMAN` is now three statuses**: `SCRIPT_NEEDS_REVIEW` (approve accepts the script), `EVALUATION_FAILED`
@@ -85,6 +95,7 @@ A backup of the code, config and database from before these changes is in `backu
 | `virality.auto_revise_rounds` | 1 | 0 |
 | `virality.pre_render_margin` | (none) | 5 |
 | `review.max_rounds` | 10 | 4 |
+| `virality.judge_runs` | 2 | 3 |
 | `pipeline.max_stage_failures` | (none) | 3 |
 | `llm.parallel` | (none) | 3 |
 | `render.workers` | (none) | 3 |

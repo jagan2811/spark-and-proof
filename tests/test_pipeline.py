@@ -1170,7 +1170,7 @@ def test_invalid_judge_answers_never_make_a_normal_score(env, tmp_path, broken):
     vir = _score(cfg, tmp_path, llm)
     assert vir["status"] == "EVALUATION_ERROR" and vir["runs"] == 0
     assert all(i["status"] in ("NOT_SCORED", "NA") for i in vir["items"])    # nothing became a pass
-    assert llm.calls.count("ViralityReview") == 2 * (1 + cfg.settings["virality"]["judge_retries"])
+    assert llm.calls.count("ViralityReview") == cfg.settings["virality"]["judge_runs"] * (1 + cfg.settings["virality"]["judge_retries"])
     assert publishing.decide(virality.to_json(vir, ALL_GATES_PASS), ALL_GATES_PASS)["status"] == "EVALUATION_ERROR"
 
 
@@ -1193,12 +1193,25 @@ def test_zero_runs_and_a_failed_run_are_errors_not_scores(env, tmp_path):
 
 def test_judges_disagreeing_is_explicit_and_critical_items_need_you(env, tmp_path):
     cfg, _, _ = env
+    cfg.settings["virality"]["judge_runs"] = 2      # two runs: a 1-1 split is a tie
     vir = _score(cfg, tmp_path, VirLLM([_review("pass"), _review("pass", C1="fail", B7="fail")]))
     c1 = next(i for i in vir["items"] if i["id"] == "C1")
     assert c1["verdict"] == "fail" and c1["disputed"] and c1["agreement"] == 0.5 and len(c1["votes"]) == 2   # a tie is a fail
     assert vir["critical_disputes"] == ["B7"] and "disagreed" in vir["summary"]
     decision = publishing.decide(virality.to_json(vir, ALL_GATES_PASS), ALL_GATES_PASS)
     assert decision["status"] == "NEEDS_HUMAN_REVIEW" and any("B7" in r for r in decision["reasons"])
+
+
+def test_with_three_judges_one_dissent_is_outvoted_not_escalated(env, tmp_path):
+    cfg, _, _ = env
+    cfg.settings["virality"]["judge_runs"] = 3
+    vir = _score(cfg, tmp_path, VirLLM([_review("pass"), _review("pass"), _review("pass", C1="fail", B7="fail")]))
+    c1 = next(i for i in vir["items"] if i["id"] == "C1")
+    assert c1["verdict"] == "pass" and c1["disputed"] and not c1["contested"] and len(c1["votes"]) == 3   # 2-1: pass
+    assert vir["critical_disputes"] == [] and "disagreed" in vir["summary"]                              # still reported
+    assert publishing.decide(virality.to_json(vir, ALL_GATES_PASS), ALL_GATES_PASS)["status"] == "APPROVED"
+    vir = _score(cfg, tmp_path, VirLLM([_review("pass"), _review("pass", B7="fail"), _review("pass", B7="fail")]))
+    assert next(i for i in vir["items"] if i["id"] == "B7")["verdict"] == "fail"                         # 2-1 against: fail
 
 
 def test_na_only_where_the_checklist_allows_it(env, tmp_path):

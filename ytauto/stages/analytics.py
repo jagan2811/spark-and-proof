@@ -66,6 +66,9 @@ def collect(cfg: Config, db: DB, llm: LLM | None = None) -> int:
         if not v["youtube_id"] or not v["publish_at"]:
             continue
         published = datetime.fromisoformat(v["publish_at"].replace("Z", "+00:00"))
+        if published > now:   # scheduled for later, but it may have been made public by hand (1 quota unit)
+            yt = yt or youtube()
+            published = actual_publish(db, v, yt) or published
         have = db.metrics(v["id"])
         due = [n for n, hours in SNAPSHOTS.items() if n not in have and (now - published).total_seconds() >= hours * 3600]
         for name in due:
@@ -75,6 +78,18 @@ def collect(cfg: Config, db: DB, llm: LLM | None = None) -> int:
         if due:
             review(cfg, db, db.get(v["id"]), llm if due[-1] in ("7d", "28d") else None)
     return saved
+
+
+def actual_publish(db: DB, v: dict, yt) -> datetime | None:
+    """When a scheduled video was in fact made public early (in YouTube Studio), that time, saved as its publish_at
+    so snapshots count from it. None while it is still private."""
+    items = yt.videos().list(part="status,snippet", id=v["youtube_id"]).execute().get("items") or []
+    if not items or items[0].get("status", {}).get("privacyStatus") != "public":
+        return None
+    when = items[0]["snippet"]["publishedAt"]
+    db.update(v["id"], publish_at=when)
+    db.note(v["id"], f"made public early: publish time set to {when} (was scheduled for {v['publish_at']})")
+    return datetime.fromisoformat(when.replace("Z", "+00:00"))
 
 
 def _first_30s(retention: list, seconds: float) -> float | None:

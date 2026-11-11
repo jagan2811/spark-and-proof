@@ -79,7 +79,7 @@ The file is checked at startup; a wrong type or a value outside its range stops 
 | `virality.min_score` | 80 | Needed on the finished video |
 | `virality.pre_render_margin` | 5 | The estimate before the render may be this far under and still render |
 | `virality.auto_revise_rounds` | 0 | Keep 0: an approved script is never rewritten automatically |
-| `virality.judge_runs` | 2 | Independent checklist runs; a tie counts as fail |
+| `virality.judge_runs` | 3 | Independent checklist runs, decided by majority; a tie counts as fail, and on a critical item goes to you |
 | `review.max_rounds` | 4 | Footage rounds: review, swap rejects, review what changed |
 | `pipeline.max_stage_failures` | 3 | Failures in a row before a stage is paused |
 

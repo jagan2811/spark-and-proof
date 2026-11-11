@@ -43,8 +43,11 @@ def find_outliers(cfg: Config) -> list[dict]:
 
     Quota: one search.list (100 units) per term, plus 1 unit per 50 videos/channels.
     """
-    if cfg.dry_run or not env("YOUTUBE_API_KEY"):
+    if cfg.dry_run:
         return _fake_signals()
+    if not env("YOUTUBE_API_KEY"):   # never fall back to the sample videos: ideas would rest on research that isn't real
+        raise RuntimeError("YOUTUBE_API_KEY is not set, so there are no research signals to ground ideas in. "
+                           "Add it to .env (see .env.example).")
     s = cfg.settings["ideas"]
     after = (datetime.now(timezone.utc) - timedelta(days=s["lookback_days"])).strftime("%Y-%m-%dT%H:%M:%SZ")
     found: dict[str, tuple[str, str]] = {}  # video id -> (pillar the search was for, discovery category)
@@ -62,12 +65,16 @@ def find_outliers(cfg: Config) -> list[dict]:
     subs = {}
     for i in range(0, len(channel_ids), 50):
         for c in _get("channels", part="statistics", id=",".join(channel_ids[i:i + 50]))["items"]:
+            if c["statistics"].get("hiddenSubscriberCount"):
+                continue   # unknown size: its ratio would be views / 1000, an outlier by construction
             subs[c["id"]] = int(c["statistics"].get("subscriberCount", 0) or 0)
 
     signals = []
     for v in videos:
+        if v["snippet"]["channelId"] not in subs:
+            continue
         views = int(v["statistics"].get("viewCount", 0))
-        channel_subs = subs.get(v["snippet"]["channelId"], 0)
+        channel_subs = subs[v["snippet"]["channelId"]]
         ratio = views / max(channel_subs, 1000)
         if ratio >= s["outlier_ratio"]:
             pillar, kind = found[v["id"]]

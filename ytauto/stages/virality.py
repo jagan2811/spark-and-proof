@@ -247,7 +247,7 @@ def _script_text(script: Script) -> str:
 # ---------------------------------------------------------------- scoring
 
 def _vset(cfg: Config) -> dict:
-    return {"judge_runs": 2, "judge_retries": 1, "min_score": 80} | (cfg.settings.get("virality") or {})
+    return {"judge_runs": 3, "judge_retries": 1, "min_score": 80} | (cfg.settings.get("virality") or {})
 
 
 def run_problems(review: ViralityReview, ids: list[str]) -> list[str]:
@@ -295,6 +295,9 @@ def consensus(item: dict, verdicts: list[ItemVerdict]) -> dict:
     return {"id": item["id"], "text": item["text"], "verdict": final, "status": final.upper(),
             "votes": [{"verdict": x, "reason": v.reason, "fix": v.fix} for x, v in votes],
             "agreement": round(top / len(votes), 2), "disputed": top < len(votes), "critical": item["critical"],
+            # No strict majority (a tie): the verdict is a coin toss, so a critical item like this goes to you. With
+            # two runs this is the same as "disputed"; with three, a 2-1 vote is a decision, not a dispute.
+            "contested": top * 2 <= len(votes),
             "reason": rep.reason + (" (a judge marked it N/A, which this item doesn't allow)" if flagged else ""),
             "fix": next((v.fix for x, v in votes if x == "fail" and v.fix), rep.fix) if final == "fail" else ""}
 
@@ -383,7 +386,7 @@ def score(cfg: Config, llm: LLM, script: Script, video: dict, shots: list[dict],
         errors.append("the score is not a finite number")
         total = 0.0
     disputed = [r["id"] for r in items if r["disputed"]]
-    critical = [r["id"] for r in items if r["disputed"] and r["critical"]]
+    critical = [r["id"] for r in items if r.get("contested", r["disputed"]) and r["critical"]]
     status = publishing.EVALUATION_ERROR if errors and (rendered or not runs) else ("SCORED" if rendered else "PRELIMINARY")
     fails = [r for r in items if r["verdict"] == "fail"]
     summary = (f"{len(runs)} of {wanted} judge run(s) succeeded. {sum(r['verdict'] == 'pass' for r in items)} passed, "
@@ -483,7 +486,7 @@ def gate_honest(x: Ctx) -> tuple[str, str, str]:
     if any(i is None or i["verdict"] == "not_scored" for i in items):
         return REVIEW, "the packaging-honesty items were not scored", "rescore"
     misleading = [i for i in items if i["verdict"] == "fail"]
-    disputed = [i for i in items if i["disputed"]]
+    disputed = [i for i in items if i.get("contested", i["disputed"])]
     wrong = [c for c in (x.claims or []) if c["status"] == "CONTRADICTED"]
     if misleading or status == FAIL or wrong:
         return FAIL, "; ".join([f"{i['id']} failed: {i['reason'][:120]}" for i in misleading] + bad
