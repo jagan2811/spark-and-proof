@@ -6,11 +6,11 @@ Date: 2026-11-11.
 
 ```
 D:\Youtube\.venv\Scripts\python.exe -m pytest tests -q
-212 passed in 107 s
+214 passed in 97 s
 ```
 
 - 192 tests in `tests/test_pipeline.py` (existing; 3 updated to the new rules).
-- 20 new tests in `tests/test_architecture.py`.
+- 22 new tests in `tests/test_architecture.py`.
 - 0 failures, 0 skipped.
 
 **No test used real credits or reached YouTube.** The suite runs with `DRY_RUN=1` and a temporary database and

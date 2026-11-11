@@ -7,7 +7,7 @@ import sys
 
 from . import approvals, pipeline
 from .config import get_config
-from .db import DB, Status
+from .db import DB, WAITING, Status
 from .llm import LLM
 from .stages import analytics, ideas
 
@@ -28,6 +28,7 @@ def main() -> None:
     ap.add_argument("--title", type=int, help="title option to use (1-based), at final review")
     ap.add_argument("--thumb", type=int, help="thumbnail option to use (1-based), at final review")
     ap.add_argument("--accept-unsourced", action="store_true", help="approve a brief whose claims lack a URL or DOI")
+    ap.add_argument("--accept-unevaluated", action="store_true", help="approve a script whose evaluation failed")
     rj = sub.add_parser("reject", help="reject a video")
     rj.add_argument("id", type=int)
     rj.add_argument("--note", default="")
@@ -74,7 +75,9 @@ def main() -> None:
     elif args.cmd == "status":
         for v in db.all():
             score = f"{v['script_score']:.1f}" if v["script_score"] is not None else "  -  "
-            print(f"#{v['id']:<4} {v['status']:<17} {score:>5}  [{v['pillar']}] {v['title']}")
+            print(f"#{v['id']:<4} {v['status']:<19} {score:>5}  [{v['pillar']}] {v['title']}")
+            if todo := WAITING.get(v["status"]):
+                print(f"      waiting for you: {todo}")
     elif args.cmd == "show":
         v = db.get(args.id)
         print(json.dumps({k: v[k] for k in ("id", "status", "title", "premise", "script_score", "score_card", "script", "qa", "metadata")},
@@ -92,7 +95,8 @@ def main() -> None:
                     meta[key] = flag - 1
             db.update(args.id, metadata=meta)
         try:
-            print(f"#{args.id} -> {approvals.approve(db, args.id, 'cli', accept_unsourced=args.accept_unsourced)}")
+            print(f"#{args.id} -> {approvals.approve(db, args.id, 'cli', accept_unsourced=args.accept_unsourced,
+                                                                accept_unevaluated=args.accept_unevaluated)}")
         except ValueError as e:
             raise SystemExit(str(e))
     elif args.cmd == "reject":
@@ -104,7 +108,8 @@ def main() -> None:
         v = db.get(args.id)
         if not v or not v.get("script"):
             raise SystemExit(f"Video {args.id} has no script to improve")
-        if v["status"] not in (Status.SCRIPT_READY, Status.NEEDS_HUMAN, Status.BRIEF_APPROVED):
+        if v["status"] not in (Status.SCRIPT_READY, Status.SCRIPT_NEEDS_REVIEW, Status.EVALUATION_FAILED, Status.NEEDS_HUMAN,
+                               Status.BRIEF_APPROVED):
             raise SystemExit(f"Video {args.id} is {v['status']}: improve works on scripts not yet approved")
         score = scorer.write_and_improve(cfg, db, LLM(cfg), v, start=Script.model_validate(v["script"]),
                                          patience=args.patience, attempts=args.rounds, force=args.force)

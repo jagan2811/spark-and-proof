@@ -15,7 +15,8 @@ ideas ──► IDEA_PROPOSED ──you──► IDEA_APPROVED ──► brief �
             ▼
    script loop (bounded) ──► SCRIPT_READY ──you──► SCRIPT_APPROVED ──► produce ──► READY_FOR_REVIEW
             │                                            ▲                │                │
-            └──► NEEDS_HUMAN ──you (approve/improve)─────┘                ▼               you
+            ├──► SCRIPT_NEEDS_REVIEW ──you (approve/improve)─┘            ▼               you
+            └──► EVALUATION_FAILED ──you (improve)                    CLIPS_NEEDED ──you (make clips, approve)──► produce
                                                                       QA_FAILED            ▼
                                                                    (retry <id>)     FINAL_APPROVED ──► upload ──► SCHEDULED
 ```
@@ -82,12 +83,12 @@ blocking problem or gains `scoring.min_gain` points. Otherwise it is stored as r
 | Stop reason | Result |
 |---|---|
 | The script passes | `SCRIPT_READY` |
-| An evaluation failed | `NEEDS_HUMAN` |
-| Nothing left to fix, but approval fails | `NEEDS_HUMAN` |
-| `scoring.patience` rewrites in a row were rejected | `NEEDS_HUMAN`, best version kept |
-| `scoring.max_attempts` rounds used in this run (3) | `NEEDS_HUMAN`, best version kept |
-| `scoring.max_total_rewrites` used across all runs (6) | `NEEDS_HUMAN`; no writer call is made |
-| The writer failed | `NEEDS_HUMAN`, best version kept |
+| An evaluation failed | `EVALUATION_FAILED`: nothing was scored, so a plain approve is refused |
+| Nothing left to fix, but approval fails | `SCRIPT_NEEDS_REVIEW` |
+| `scoring.patience` rewrites in a row were rejected | `SCRIPT_NEEDS_REVIEW`, best version kept |
+| `scoring.max_attempts` rounds used in this run (3) | `SCRIPT_NEEDS_REVIEW`, best version kept |
+| `scoring.max_total_rewrites` used across all runs (6) | `SCRIPT_NEEDS_REVIEW`; no writer call is made |
+| The writer failed | `SCRIPT_NEEDS_REVIEW`, best version kept |
 
 **Four separate counters**, so one cannot hide behind another:
 
@@ -179,5 +180,5 @@ Per-video files in `media/<id>/`: the working files, `_review/` (reviews, plans,
 
 ## Known limits
 
-See the open items in [AUDIT_REPORT.md](AUDIT_REPORT.md): per-line artifacts are still keyed by line number,
-`NEEDS_HUMAN` covers three situations, and `produce` is one long function.
+See the open items in [AUDIT_REPORT.md](AUDIT_REPORT.md): per-line artifacts are still keyed by line number, and
+`produce` is one long function. `NEEDS_HUMAN` remains only for videos from before the three statuses existed.

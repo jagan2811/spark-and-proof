@@ -649,7 +649,7 @@ def test_hashtags_only_keep_measured_tags_and_sets_differ(env, tmp_path, monkeyp
     assert tags["long"] == ["maths"] and tags["short"] == ["Shorts", "mathshorts"]
 
 
-@pytest.mark.parametrize("passes_after, status", [(1, Status.SCRIPT_READY), (99, Status.NEEDS_HUMAN)])
+@pytest.mark.parametrize("passes_after, status", [(1, Status.SCRIPT_READY), (99, Status.SCRIPT_NEEDS_REVIEW)])
 def test_curiosity_audit_gates_the_script(env, monkeypatch, passes_after, status):
     from ytauto.schemas import CuriosityCheck, CuriosityReview
     cfg, db, llm = env
@@ -850,7 +850,7 @@ def test_llm_failures_are_retried_then_need_a_human(env):
     _save_brief(cfg, vid)
     scorer.write_and_improve(cfg, db, llm, db.get(vid))
     v = db.get(vid)
-    assert v["status"] == Status.NEEDS_HUMAN and v["score_card"]["failures"]
+    assert v["status"] == Status.EVALUATION_FAILED and v["score_card"]["failures"]
     assert "SectionRewrites" not in llm.calls and "Script" in llm.calls        # written, judged, no blind rewrites
     assert "Evaluation failed" in (cfg.video_dir(vid) / "script_review.md").read_text(encoding="utf-8")
 
@@ -1018,7 +1018,7 @@ def test_loop_keeps_the_best_version_and_logs_why(env, monkeypatch):
     monkeypatch.setattr(st, "revise_sections", revise)
     scorer.write_and_improve(cfg, db, llm, db.get(vid))
     v = db.get(vid)
-    assert v["script_score"] == 90 and v["status"] == Status.NEEDS_HUMAN      # best kept; 90 < 95
+    assert v["script_score"] == 90 and v["status"] == Status.SCRIPT_NEEDS_REVIEW      # best kept; 90 < 95
     review = (cfg.video_dir(vid) / "script_review.md").read_text(encoding="utf-8")
     assert "| rewrite 1 | yes |" in review and "| rewrite 2 | no |" in review and "Topic potential" in review
     assert "not YouTube audience retention" in review
@@ -2169,7 +2169,7 @@ def test_improve_continues_from_the_current_draft(env, monkeypatch):
     draft = st._fake_script({"title": "Existing draft"})
     scorer.write_and_improve(cfg, db, llm, db.get(vid), start=draft, patience=2, attempts=2)
     v = db.get(vid)
-    assert v["script"]["title"] == "Existing draft" and v["status"] in (Status.SCRIPT_READY, Status.NEEDS_HUMAN)
+    assert v["script"]["title"] == "Existing draft" and v["status"] in (Status.SCRIPT_READY, Status.SCRIPT_NEEDS_REVIEW)
     assert "current draft" in (cfg.video_dir(vid) / "script_review.md").read_text(encoding="utf-8")
 
 

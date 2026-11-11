@@ -19,7 +19,10 @@ class Status:
     READY_FOR_REVIEW = "READY_FOR_REVIEW"    # QA passed, waiting for checkpoint 3
     FINAL_APPROVED = "FINAL_APPROVED"
     SCHEDULED = "SCHEDULED"                  # uploaded private with publish_at
-    NEEDS_HUMAN = "NEEDS_HUMAN"              # improve loop could not reach the threshold
+    SCRIPT_NEEDS_REVIEW = "SCRIPT_NEEDS_REVIEW"   # the rewrite loop stopped below the bar: read script_review.md
+    EVALUATION_FAILED = "EVALUATION_FAILED"       # a judge, fact check or audit could not finish: nothing was scored
+    CLIPS_NEEDED = "CLIPS_NEEDED"                 # lines without usable footage: make them from ai_clips/NEEDED.md
+    NEEDS_HUMAN = "NEEDS_HUMAN"              # the three above, before they were told apart (older videos only)
     REJECTED = "REJECTED"
 
     # Which status a human approval moves a video to, per checkpoint.
@@ -27,10 +30,25 @@ class Status:
         IDEA_PROPOSED: IDEA_APPROVED,
         BRIEF_READY: BRIEF_APPROVED,
         SCRIPT_READY: SCRIPT_APPROVED,
+        SCRIPT_NEEDS_REVIEW: SCRIPT_APPROVED,    # you accept the script as it is
+        CLIPS_NEEDED: SCRIPT_APPROVED,           # the clips are in ai_clips/: production resumes
         NEEDS_HUMAN: SCRIPT_APPROVED,
         READY_FOR_REVIEW: FINAL_APPROVED,
     }
 
+
+# Statuses that wait for you, with what to do (shown by `status`).
+WAITING = {
+    Status.IDEA_PROPOSED: "approve or reject the idea",
+    Status.BRIEF_READY: "read brief.md, then approve",
+    Status.SCRIPT_READY: "read script_review.md, then approve",
+    Status.SCRIPT_NEEDS_REVIEW: "script below the bar: edit, improve <id>, or approve to accept it",
+    Status.EVALUATION_FAILED: "nothing was scored: improve <id> to evaluate again",
+    Status.CLIPS_NEEDED: "make the clips in ai_clips/NEEDED.md, then approve",
+    Status.NEEDS_HUMAN: "see the last event: show <id>",
+    Status.QA_FAILED: "see checklist.md and virality.md, fix, then retry <id>",
+    Status.READY_FOR_REVIEW: "watch final.mp4, then approve",
+}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS videos (

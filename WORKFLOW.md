@@ -27,8 +27,9 @@ Only one `run` works at a time. A second one exits at once and says so.
 
 | Status | Meaning | What to do |
 |---|---|---|
-| `NEEDS_HUMAN` after the script | The script did not pass within the limits. `script_review.md` ends with why the loop stopped. | Edit or `improve <id>`, or `approve <id>` to accept it as it is |
-| `NEEDS_HUMAN` with `ai_clips/NEEDED.md` | Some lines have no usable stock footage | Make the clips in Google Flow, save them in `ai_clips/`, `approve <id>` |
+| `SCRIPT_NEEDS_REVIEW` | The script did not pass within the limits. `script_review.md` ends with why the loop stopped. | Edit or `improve <id>`, or `approve <id>` to accept it as it is |
+| `EVALUATION_FAILED` | A judge, the fact check or the audit could not finish, so nothing was scored | `improve <id>` to evaluate again. `approve <id> --accept-unevaluated` accepts it unscored |
+| `CLIPS_NEEDED` | Some lines have no usable stock footage; the list is `ai_clips/NEEDED.md` | Make the clips in Google Flow, save them in `ai_clips/`, `approve <id>` |
 | `QA_FAILED` | A check failed; `checklist.md` and `virality.md` say which | Fix it, then `retry <id>` |
 | "paused: it failed 3 times in a row" | The same stage errored on 3 runs | Fix the cause, then `retry <id>` |
 | "Upload blocked" | The approval no longer matches the files, or a gate is not passed | `virality <id>` to rescore, then `approve <id>` |
@@ -38,7 +39,7 @@ Only one `run` works at a time. A second one exits at once and says so.
 | Command | Use |
 |---|---|
 | `run` | Advance every video one stage |
-| `status` | List videos and their status |
+| `status` | List videos and their status, with what each waiting one needs from you |
 | `show <id>` | The script, scores, QA report and history of one video |
 | `approve <id> [--title N] [--thumb N] [--accept-unsourced]` | Pass the current checkpoint. A brief with claims that have no URL or DOI needs `--accept-unsourced` |
 | `reject <id> [note]` | Drop a video |

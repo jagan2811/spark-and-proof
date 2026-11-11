@@ -67,10 +67,10 @@ The script loop was already limited to 3 rewrites **per run**. What was not limi
 | F18 | `settings.yaml` was not validated: a wrong type or a zero limit would surface deep in a run. | `config.get_config` | Verified in code | Fixed |
 | F19 | No record of tokens, cost or duration per Claude call. | `llm.py` | Verified | Fixed (`llm_times.jsonl`) |
 | F20 | A status change and its event were two commits; no indexes; no wait on a busy database. | `db.py` | Verified in code | Fixed |
-| F21 | `NEEDS_HUMAN` means three different things (script below the bar, evaluation failed, Flow clips needed), and approving any of them leads to `SCRIPT_APPROVED`. | `db.Status.APPROVALS` | Verified in code | Open |
+| F21 | `NEEDS_HUMAN` means three different things (script below the bar, evaluation failed, Flow clips needed), and approving any of them leads to `SCRIPT_APPROVED`. | `db.Status.APPROVALS` | Verified in code | Fixed (three statuses) |
 | F22 | `pipeline.produce` is one 220-line function holding packaging, footage, judging and rendering, with stage results cached in separate files by different rules. | `pipeline.py` | Verified | Open (see Recommendations) |
-| F23 | A brief can be approved with sources that have no URL; they come back later as unverified claims. Video #4's brief has 20 of 23. | `stages/brief.py` | Verified | Open (process) |
-| F24 | The project is not a git repository: no history and no rollback. | project root | Verified | Open (backup taken; `git init` recommended) |
+| F23 | A brief can be approved with sources that have no URL; they come back later as unverified claims. Video #4's brief has 20 of 23, and its script came back with 62 of 72 claims unverifiable. | `stages/brief.py` | Verified | Fixed (approval needs links or `--accept-unsourced`) |
+| F24 | The project is not a git repository: no history and no rollback. | project root | Verified | Fixed |
 | F25 | Retries multiply: a judge run is tried up to `judge_retries + 1` times and each try may repeat once for malformed JSON, so one run can cost 4 calls. | `scorer.attempt`, `llm.parse` | Verified in code | Open (documented) |
 | F26 | Packaging re-runs `metadata.generate` and hashtag research on every packaging round (up to 3) and again when the virality reviewer asks for a rewrite. | `pipeline.produce.package` | Verified in code | Open |
 
@@ -114,10 +114,6 @@ The script loop was already limited to 3 rewrites **per run**. What was not limi
 1. **Stable line ids (F12).** Give every script line a permanent id and key clips, cards and passed footage by it.
    This is the largest remaining risk and it touches `schemas.py`, `assets.py`, `graphics.py`, `review.py`, `render.py`
    and existing media folders. It needs a migration for the videos already on disk, so it was not done in this pass.
-2. **Split `NEEDS_HUMAN` (F21)** into `SCRIPT_NEEDS_REVIEW`, `CLIPS_NEEDED` and `EVALUATION_FAILED`, each with its own
-   approval target.
 3. **A stage record table (F22):** one row per video and stage with input hash, output hash, start, end, retries,
    error and cost. Today the same facts are spread over events, `_review/*.json` and `llm_times.jsonl`.
-4. **Require a URL or DOI before a brief can be approved (F23).**
-5. **`git init` (F24)** and commit `ytauto/`, `config/` (without `token.json` and `client_secret.json`), `tests/`, `docs/`.
 6. **Three virality judge runs** in place of two would halve the tie rate; it costs one more call per evaluation (F17).

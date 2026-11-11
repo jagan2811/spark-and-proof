@@ -213,7 +213,7 @@ def produce(cfg: Config, db: DB, llm: LLM, video: dict) -> bool:
         if (need := review.lines_needing_clips(shots, issues)) and not cfg.dry_run:
             save_review(issues)
             script_stage.flow_requests(cfg, llm, script, need, d / "ai_clips" / "NEEDED.md")
-            db.set_status(video["id"], Status.NEEDS_HUMAN, f"{len(need)} line(s) have no relevant Pixabay clip: make them "
+            db.set_status(video["id"], Status.CLIPS_NEEDED, f"{len(need)} line(s) have no relevant Pixabay clip: make them "
                           "in Google Flow from ai_clips/NEEDED.md, then approve to resume")
             return False
         # Everything that doesn't need the finished file is checked first, so a failure costs no render.

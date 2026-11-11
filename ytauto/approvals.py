@@ -27,7 +27,8 @@ def notify(video: dict, text: str) -> None:
               ]]})
 
 
-def approve(db: DB, video_id: int, note: str = "", cfg: Config | None = None, accept_unsourced: bool = False) -> str:
+def approve(db: DB, video_id: int, note: str = "", cfg: Config | None = None, accept_unsourced: bool = False,
+            accept_unevaluated: bool = False) -> str:
     """A human's approval of the current checkpoint (CLI or the configured Telegram chat; nothing else calls this).
     At the final review it records who approved which exact render and packaging, and is refused unless every other
     publishing gate passed on that render."""
@@ -35,6 +36,13 @@ def approve(db: DB, video_id: int, note: str = "", cfg: Config | None = None, ac
     if not v:
         raise ValueError(f"No video {video_id}")
     nxt = Status.APPROVALS.get(v["status"])
+    if v["status"] == Status.EVALUATION_FAILED:
+        # Nothing was scored, so there is nothing to approve: evaluate again, or say explicitly that you accept it.
+        if not accept_unevaluated:
+            raise ValueError(f"Video {video_id}: the script's evaluation failed, so it has no score to approve. Evaluate it "
+                             f"again with: python -m ytauto improve {video_id}  (or accept it unscored with: "
+                             f"python -m ytauto approve {video_id} --accept-unevaluated)")
+        nxt, note = Status.SCRIPT_APPROVED, f"{note or 'approved'}: script accepted without a completed evaluation"
     if not nxt:
         raise ValueError(f"Video {video_id} is {v['status']}: nothing to approve at this stage")
     if v["status"] == Status.BRIEF_READY:

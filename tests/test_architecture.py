@@ -67,7 +67,7 @@ def test_the_loop_stops_at_the_round_limit_and_asks_a_human(env, monkeypatch):
     v, given = _loop(cfg, db, monkeypatch, better, max_attempts=3, patience=3)   # every rewrite is a real gain
     loop = v["score_card"]["loop"]
     assert len(given) == 3 and loop["rewrite_rounds_this_run"] == 3 and "limit of 3" in loop["stopped_because"]
-    assert v["status"] == Status.NEEDS_HUMAN and loop["outcome"] == "NEEDS_HUMAN_REVIEW"     # never silently approved
+    assert v["status"] == Status.SCRIPT_NEEDS_REVIEW and loop["outcome"] == "NEEDS_HUMAN_REVIEW"     # never silently approved
 
 
 def test_a_rewrite_that_does_not_improve_is_rejected_and_the_best_version_kept(env, monkeypatch):
@@ -97,7 +97,7 @@ def test_rewrites_cannot_loop_for_ever_within_a_run_or_across_runs(env, monkeypa
         rounds.append(given)
     assert [len(r) for r in rounds] == [3, 2, 0, 0, 0, 0]                # 5 in total, then no more writer calls at all
     assert db.rewrite_count(vid, scorer.REWRITE_LABELS) == 5
-    assert "across runs" in v["score_card"]["loop"]["stopped_because"] and v["status"] == Status.NEEDS_HUMAN
+    assert "across runs" in v["score_card"]["loop"]["stopped_because"] and v["status"] == Status.SCRIPT_NEEDS_REVIEW
 
 
 def test_every_issue_goes_to_the_writer_in_one_plan_blocking_first(env, monkeypatch):
@@ -141,7 +141,7 @@ def test_a_failed_judge_is_never_a_score_and_stops_the_loop(env, monkeypatch):
     monkeypatch.setattr(st, "write", lambda *a, **kw: _good(cfg))
     scorer.write_and_improve(cfg, db, StubLLM(fail={"ScoreCard"}), db.get(vid))
     v = db.get(vid)
-    assert called == [] and v["status"] == Status.NEEDS_HUMAN and "evaluation failed" in db.events(vid)[-1]["note"]
+    assert called == [] and v["status"] == Status.EVALUATION_FAILED and "evaluation failed" in db.events(vid)[-1]["note"]
     assert v["score_card"]["loop"]["outcome"] == "NEEDS_HUMAN_REVIEW" and v["score_card"]["failures"]
 
 
@@ -157,7 +157,7 @@ def test_a_failed_writer_keeps_the_best_version_for_a_human(env, monkeypatch):
     monkeypatch.setattr(st, "write", lambda *a, **kw: _good(cfg))
     scorer.write_and_improve(cfg, db, StubLLM({"ScoreCard": _card(cfg, 6)}), db.get(vid))
     v = db.get(vid)
-    assert v["status"] == Status.NEEDS_HUMAN and v["script_score"] == 60 and v["script"]   # the draft is not lost
+    assert v["status"] == Status.SCRIPT_NEEDS_REVIEW and v["script_score"] == 60 and v["script"]   # the draft is not lost
     assert "writer failed" in v["score_card"]["loop"]["stopped_because"]
 
 
@@ -343,3 +343,28 @@ def test_a_brief_with_unlinked_sources_needs_an_explicit_yes(env):
     assert db.get(vid)["status"] == Status.BRIEF_READY                    # still waiting; nothing was written
     assert approvals.approve(db, vid, "cli", cfg=cfg, accept_unsourced=True) == Status.BRIEF_APPROVED
     assert "accepted without a URL or DOI" in db.events(vid)[-1]["note"]  # the override is on record
+
+
+def test_the_three_waiting_statuses_have_their_own_way_forward(env, monkeypatch):
+    cfg, db, _ = env
+    cfg.settings["scoring"].update(blocking_rules=[])
+    # 1. the evaluation failed: nothing was scored, so a plain approve is refused
+    vid = _video(cfg, db)
+    monkeypatch.setattr(st, "write", lambda *a, **kw: _good(cfg))
+    scorer.write_and_improve(cfg, db, StubLLM(fail={"ScoreCard"}), db.get(vid))
+    assert db.get(vid)["status"] == Status.EVALUATION_FAILED
+    with pytest.raises(ValueError, match="no score to approve"):
+        approvals.approve(db, vid, "cli", cfg=cfg)
+    assert db.get(vid)["status"] == Status.EVALUATION_FAILED
+    assert approvals.approve(db, vid, "cli", cfg=cfg, accept_unevaluated=True) == Status.SCRIPT_APPROVED
+    assert "without a completed evaluation" in db.events(vid)[-1]["note"]      # the override is on record
+    # 2. the script is below the bar: approving accepts it as it is
+    below, _ = _loop(cfg, db, monkeypatch, [_card(cfg, 6), _card(cfg, 6)], patience=1)
+    assert below["status"] == Status.SCRIPT_NEEDS_REVIEW
+    assert approvals.approve(db, below["id"], "cli", cfg=cfg) == Status.SCRIPT_APPROVED
+    # 3. clips are needed: approving resumes production; a video from before the split still works
+    for old in (Status.CLIPS_NEEDED, Status.NEEDS_HUMAN):
+        v = db.create_video(old, pillar="p", title="t", premise="p", idea={})
+        assert approvals.approve(db, v, "cli", cfg=cfg) == Status.SCRIPT_APPROVED
+    from ytauto.db import WAITING
+    assert all(WAITING[s] for s in (Status.SCRIPT_NEEDS_REVIEW, Status.EVALUATION_FAILED, Status.CLIPS_NEEDED))

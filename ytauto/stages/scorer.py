@@ -939,9 +939,9 @@ def write_and_improve(cfg: Config, db: DB, llm: LLM, video: dict, start: Script 
                           f"{len(p['resolved'])} resolved, {len(p['unresolved'])} unresolved, {len(p['new'])} new, "
                           f"{len(p['reopened'])} reopened\n" for p in plans))
     if state["failures"]:
-        db.set_status(video["id"], Status.NEEDS_HUMAN, f"evaluation failed: {state['failures'][0][:160]}")
+        db.set_status(video["id"], Status.EVALUATION_FAILED, f"evaluation failed: {state['failures'][0][:160]}")
     elif reasons:
-        db.set_status(video["id"], Status.NEEDS_HUMAN, f"{len(reasons)} problem(s) left after {n} rewrite round(s) "
+        db.set_status(video["id"], Status.SCRIPT_NEEDS_REVIEW, f"{len(reasons)} problem(s) left after {n} rewrite round(s) "
                       f"({stop[:80]}): {reasons[0][:120]}")
     else:
         db.set_status(video["id"], Status.SCRIPT_READY, f"quality {score}")

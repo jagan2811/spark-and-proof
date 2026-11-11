@@ -35,6 +35,13 @@ A backup of the code, config and database from before these changes is in `backu
   claims; `approve <id> --accept-unsourced` accepts them and records that you did.
 - **The project is a git repository.** Secrets, the database, media, models and backups are ignored.
 
+### Statuses
+
+- **`NEEDS_HUMAN` is now three statuses**: `SCRIPT_NEEDS_REVIEW` (approve accepts the script), `EVALUATION_FAILED`
+  (nothing was scored: approve is refused unless you pass `--accept-unevaluated`; `improve` evaluates again) and
+  `CLIPS_NEEDED` (approve resumes production). Older videos in `NEEDS_HUMAN` keep working.
+- **`status` says what each waiting video needs from you.**
+
 ### Reliability
 
 - **One `run` at a time** (`db/run.lock`, released by the operating system even after a crash).
