@@ -1,0 +1,112 @@
+# Workflow
+
+What to run, in order, and what each setting does. For how it works inside, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
+All commands use the project's own Python:
+
+```
+D:\Youtube\.venv\Scripts\python.exe -m ytauto <command>
+```
+
+Set `DRY_RUN=0` for real work. Without it everything is a rehearsal with placeholder voice and visuals, and nothing
+is uploaded.
+
+## One video, start to finish
+
+| Step | Command | What happens | Then |
+|---|---|---|---|
+| 1 | `ideas` | Proposes ideas with a topic score | `approve <id>` the one you want |
+| 2 | `run` | Writes the research brief (`media/<id>/brief.md`) | Read it, `approve <id>` |
+| 3 | `run` | Writes the script and runs the bounded improvement loop | Read `script_review.md`, `approve <id>` |
+| 4 | `run` | Narration, footage, checks, render, checks again | Watch `final.mp4`, `approve <id>` |
+| 5 | `run` | Uploads private with a scheduled publish time | Make it public in YouTube Studio if you want it sooner |
+
+Only one `run` works at a time. A second one exits at once and says so.
+
+## When a step stops
+
+| Status | Meaning | What to do |
+|---|---|---|
+| `NEEDS_HUMAN` after the script | The script did not pass within the limits. `script_review.md` ends with why the loop stopped. | Edit or `improve <id>`, or `approve <id>` to accept it as it is |
+| `NEEDS_HUMAN` with `ai_clips/NEEDED.md` | Some lines have no usable stock footage | Make the clips in Google Flow, save them in `ai_clips/`, `approve <id>` |
+| `QA_FAILED` | A check failed; `checklist.md` and `virality.md` say which | Fix it, then `retry <id>` |
+| "paused: it failed 3 times in a row" | The same stage errored on 3 runs | Fix the cause, then `retry <id>` |
+| "Upload blocked" | The approval no longer matches the files, or a gate is not passed | `virality <id>` to rescore, then `approve <id>` |
+
+## Commands
+
+| Command | Use |
+|---|---|
+| `run` | Advance every video one stage |
+| `status` | List videos and their status |
+| `show <id>` | The script, scores, QA report and history of one video |
+| `approve <id> [--title N] [--thumb N] [--accept-unsourced]` | Pass the current checkpoint. A brief with claims that have no URL or DOI needs `--accept-unsourced` |
+| `reject <id> [note]` | Drop a video |
+| `improve <id> [--rounds N] [--patience N] [--force]` | More rewrite rounds on a script not yet approved. Stops at `scoring.max_total_rewrites` for the video unless `--force` |
+| `title <id> "<title>"` | Lock a title; it survives every rewrite |
+| `retry <id>` | Re-render a `QA_FAILED` video, or resume a paused stage |
+| `virality <id>` | Rescore the finished video |
+| `performance <id>` | Post-publish review from YouTube analytics |
+| `report` | Performance digest and rubric calibration |
+| `auth-youtube` | Sign in to YouTube (opens a browser; needed again when the token is revoked) |
+
+## Settings that control limits (`config/settings.yaml`)
+
+The file is checked at startup; a wrong type or a value outside its range stops the program with the reason.
+
+### Script loop (`scoring`)
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `script_threshold` | 70 | Minimum quality out of 100 |
+| `criterion_minimums` | hook, storytelling, curiosity_retention, payoff_ending: 7 | Each of these must reach 7 whatever the total |
+| `max_attempts` | 3 | Rewrite rounds in one run |
+| `max_total_rewrites` | 6 | Rewrites per video across all runs |
+| `improve_below` | 7 | Only criteria under this get a fix. A 7 or an 8 is accepted |
+| `min_gain` | 2 | Points a rewrite must gain to be kept (unless it fixes a blocking problem) |
+| `patience` | 1 | Rejected rewrites in a row before the loop stops |
+| `regression` | 2 | A criterion falling this far is reported as a regression |
+| `polish_rounds` | 0 | Keep 0: a script that passes is not rewritten |
+| `judge_runs` | 2 | Independent judge runs, averaged |
+| `judge_retries` | 1 | Repeats of an evaluation that errored |
+| `disagreement`, `tiebreak` | 3, true | Runs this far apart on a criterion trigger one tie-break run |
+
+### Checks on the video (`virality`, `review`, `pipeline`)
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `virality.min_score` | 80 | Needed on the finished video |
+| `virality.pre_render_margin` | 5 | The estimate before the render may be this far under and still render |
+| `virality.auto_revise_rounds` | 0 | Keep 0: an approved script is never rewritten automatically |
+| `virality.judge_runs` | 2 | Independent checklist runs; a tie counts as fail |
+| `review.max_rounds` | 4 | Footage rounds: review, swap rejects, review what changed |
+| `pipeline.max_stage_failures` | 3 | Failures in a row before a stage is paused |
+
+### Speed (`llm`, `render`)
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `llm.parallel` | 3 | Independent Claude calls at once. Lower it if you hit usage limits |
+| `render.workers` | 3 | Shots rendered at once |
+
+## Files worth knowing in `media/<id>/`
+
+| File | What it is |
+|---|---|
+| `brief.md` | Claims, sources, story concepts, hooks, outline |
+| `script_review.md` | Scores, every version tried, and why the rewrite loop stopped |
+| `_review/revision_plan_<n>.json` | The consolidated plan sent to the writer in rewrite n |
+| `ai_clips/NEEDED.md`, `ai_clips/prompts.json` | Flow clips to make, and what each existing clip was made to show |
+| `checklist.md`, `virality.md` | The quality checklist and the pre-publish evaluation with all gates |
+| `_review/render.json` | Whether the last render finished and which script it was made from |
+| `title_plan.md`, `thumbnail_plan.md` | Scored title and thumbnail candidates with image prompts |
+
+`llm_times.jsonl` in the project root has one line per Claude call: which evaluation, seconds, tokens, cost when the
+provider reports it, and the error if it failed.
+
+## Before you cut or add lines in an approved script
+
+Flow clips, explainer cards and passed footage are matched to lines **by line number**. Cutting or adding a line
+shifts every number after it. Renumber `ai_clips/line_NNN.mp4`, `ai_clips/prompts.json`, `graphics.json` and
+`_review/footage_ok.json` together, or the cards and clips play under the wrong narration. (This is the open item
+F12 in [AUDIT_REPORT.md](AUDIT_REPORT.md).)

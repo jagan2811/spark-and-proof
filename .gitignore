@@ -1,0 +1,17 @@
+.venv/
+.env
+__pycache__/
+*.pyc
+db/*.sqlite
+media/
+config/client_secret.json
+config/token.json
+models/
+db/
+backups/
+llm_times.jsonl
+.pytest_cache/
+.claude/settings.local.json
+*.bak
+New Text Document.txt
+yt_notes.txt

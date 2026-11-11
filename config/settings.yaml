@@ -1,0 +1,139 @@
+llm:
+  # claude_code = your Claude Pro/Max plan via the Claude Code CLI (no API bill; Pro usage limits apply)
+  # api         = the Claude API (ANTHROPIC_API_KEY; billed per use)
+  provider: claude_code
+  claude_cli: ""           # path to claude(.exe); empty = auto-detect (PATH, ~/.local/bin, Claude desktop app)
+  model: claude-opus-5-5
+  writer_effort: high      # scripts and rewrites
+  judge_effort: medium     # scoring
+  judge_runs: 2            # fallback for scoring.judge_runs
+  parallel: 3              # independent Claude calls at once (judge runs, frame-review batches); 1 = one at a time
+
+scoring:
+  script_threshold: 70     # 0-100 script quality only (topic potential is shown, never counted). The judge scores
+                           # 7/10 as "publishable", so a script that is publishable on every criterion scores 70.
+  max_attempts: 3          # rewrite rounds in one run: one consolidated plan and one rewrite per round
+  max_total_rewrites: 6    # rewrites per video across ALL runs (re-running `improve` can't loop); --force lifts it
+  criterion_minimums:      # these must each reach 7 (publishable), whatever the total
+    hook: 7
+    storytelling: 7
+    curiosity_retention: 7
+    payoff_ending: 7
+  min_gain: 2              # a rewrite must gain this many points (or fix a blocking problem) to be kept
+  patience: 1              # rejected rewrites in a row before the loop stops
+  regression: 2            # a criterion falling by this much is reported as a regression
+  improve_below: 7         # only criteria under this get a fix; a 7 or 8 is accepted, not rewritten
+  polish_rounds: 0         # keep 0: a script that passes is not rewritten
+  judge_runs: 2            # independent judge runs, averaged (LLM scores are noisy)
+  judge_retries: 1         # retries for an AI evaluation that errors or answers incompletely; then NEEDS_HUMAN
+  disagreement: 3          # runs this far apart on a criterion are "disputed"
+  tiebreak: true           # one extra judge run when any criterion is disputed
+  packaging_min: 6         # average title or thumbnail score under this gets a fix
+  dramatize: false         # optional whole-script storytelling pass after the targeted rewrites
+  blocking_rules: [length] # editorial rules that also stop approval (mandatory rules always do)
+  rules:                   # editorial rules: shown and fixed in rewrites, but they don't block unless listed above
+    length_range: [0.75, 1.2]   # narration words as a share of target_minutes x words_per_minute
+    first_line_words: 20
+    max_line_words: 45
+    visual_words: [2, 12]
+    label_words: 6
+    min_sections: 4
+    repeat_similarity: 0.85
+    min_sources: 3              # mandatory: fewer sources always blocks
+    title_max_chars: 60
+    thumbnail_max_words: 5
+    segment_seconds: [15, 30]   # retention segments for the AI review
+
+ideas:
+  lookback_days: 30
+  outlier_ratio: 1.0       # a video's views / its channel's subscribers (healthy channels sit at 0.2-0.4)
+  max_searches: 10         # each search.list call costs 100 of the 10,000 daily quota units
+  proposals_per_run: 5
+
+voice:
+  provider: kokoro         # kokoro (free, local) | elevenlabs (paid) | dummy (dummy is forced in DRY_RUN)
+  kokoro_voice: bm_george  # the Spark and Proof narrator (British male). Keep it for every video.
+  kokoro_speed: 1.0
+  model_id: eleven_multilingual_v2   # ElevenLabs only
+
+virality:                  # pre-publish Virality Score (docs/VIRALITY_CHECKLIST.md) on the rendered video
+  min_score: 80            # 80-89 "strong", 90+ "excellent"; below this the video needs work before you see it
+  judge_runs: 2            # independent judge runs; every item's verdict is the majority (a tie counts as fail)
+  judge_retries: 1         # retries for a judge, fact check or packaging answer that errors or is incomplete
+  auto_revise_rounds: 0    # keep 0: an approved script is never rewritten automatically (it goes back to you)
+  pre_render_margin: 5     # the estimate before the render may be this far under min_score and still render;
+                           # the score on the finished video must reach min_score
+  evidence:                # what is measured from final.mp4 (sampled frames, not every frame)
+    frames_per_minute: 4   # evenly spread over the whole video, plus the opening, the ending and transitions
+    max_frames: 80
+    opening_s: 10          # sampled separately: 0.5, 1.5, 3, 5, 8 s
+    ending_s: 10
+    min_frames_ok: 0.9     # share of frame grabs that must succeed, or the evaluation errors
+  audio:
+    lufs_tolerance: 1.0    # integrated loudness must be within this of render.target_lufs
+    true_peak_max: -1.0    # dBTP; above this the mix risks clipping
+    silence_db: -45
+    silence_max_s: 1.5     # a silence longer than this (outside the planned pauses) is a gap
+  transcript:
+    required: true         # narration and captions must be checked against what is actually spoken
+    engine: faster_whisper # local speech recognition (pip install faster-whisper); unavailable = not verified
+    model: base.en
+    min_line_match: 0.8    # share of a line's words heard for the line to count as narrated
+    caption_match: 0.7     # caption words that match the speech in its time window
+    sync_tolerance_s: 0.8  # a line or caption further off than this is noted
+    max_offset_s: 2.0      # ... and further than this fails
+    max_flag_share: 0.03   # more than this share of captions mismatched, or of lines uncertain, fails or needs you
+  visuals:
+    black_min_s: 0.5
+    freeze_min_s: 2.0
+    max_static_s: 8.0      # a freeze longer than this, or any freeze on a moving clip, is a defect
+    fade_s: 1.5            # black at the very start or end is the intended fade
+  disclosure:              # YouTube's altered or synthetic content setting (support.google.com/youtube/answer/14328491)
+    realistic_origins: [ai_clip]   # shot origins that are realistic AI footage: disclosure required
+    ai_voice_requires: true        # the AI narrator voice counts as realistic synthetic content
+    unclear_origins: []            # origins a human must judge (e.g. intro if it is made in Flow)
+
+pipeline:
+  max_stage_failures: 3    # a stage that fails this many times in a row for a video is paused, not retried
+                           # on every run; resume with: python -m ytauto retry <id>
+
+review:
+  max_rounds: 4            # footage rounds: review shots, swap out rejects, review again (was 10)
+
+assets:
+  provider: pixabay        # pixabay | pexels | cards (cards is forced in DRY_RUN)
+  extra_sources: []   # free extra libraries searched alongside: nasa (public domain), commons (Wikimedia
+                                   # Commons (public-domain/CC0 files only). [] = main library only
+  prefer: video_only       # video_only = stock clips, never photos | video = clips, photo as fallback | photo = photos only
+                           # Clips are cached in media/_stock (expect roughly 1-2 GB per new 14-minute video)
+  exclude:                 # stock results never to use: a video's id, or part of a photo's page URL (blocks a photo series)
+    - 78363                # Pixabay video "pump, water, girl": a posed model, not a pump
+    - plumber-communication-pipe-water   # Pixabay photo series of a posed model with a wrench
+    - 10480                # Pixabay video: jellyfish in an aquarium (tagged "tank")
+    - 213617               # Pixabay video: jellyfish exhibition (tagged "tube")
+    - 268215               # Pixabay video: jellyfish pattern (tagged "tank")
+    - architect-hard-hat-blueprints      # Pixabay illustrated engineer, tagged like a photo
+
+render:
+  width: 1920
+  height: 1080
+  fps: 30
+  target_lufs: -14
+  music_db_under_voice: -22
+  workers: 3                # shots rendered at once (ffmpeg already uses most cores; 3 measured best)
+  parallax: false          # 3D motion on still photos (needs models/depth; see README). false = plain slow zoom
+
+upload:
+  privacy: private         # upload private, then schedule with publish_at
+  category_id: "27"        # Education (28 = Science & Technology)
+  publish_hour_utc: 15
+  contains_synthetic_media: true   # set false only if no realistic AI visuals are used
+  made_for_kids: false
+
+licensing:                 # licence terms per library, applied to assets downloaded from that library's API
+  providers:
+    pixabay: {license: "Pixabay Content License", license_url: "https://pixabay.com/service/license-summary/", commercial: true, attribution_required: false}
+    pexels: {license: "Pexels License", license_url: "https://www.pexels.com/license/", commercial: true, attribution_required: false}
+  ai_clip: {license: "Your Google Flow (Veo) output", license_url: "https://policies.google.com/terms/generative-ai", commercial: true, attribution_required: false}
+  own: {license: "Made by this pipeline", license_url: "", commercial: true, attribution_required: false}
+  music_registry: assets/music/licenses.json   # one entry per track: source_url, provider, license, license_url, commercial, attribution_required, attribution_text

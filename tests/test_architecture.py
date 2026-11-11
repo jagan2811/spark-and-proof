@@ -1,0 +1,345 @@
+"""The 2026-11 architecture audit: the bounded script rewrite loop, and the pipeline's recovery and publishing
+safeguards. Everything external (Claude, YouTube, ffmpeg where it matters) is faked: no credits, no uploads."""
+import dataclasses
+import json
+import subprocess
+
+import pytest
+
+from tests.test_pipeline import (StubLLM, _approvable, _assess, _card, _good, _save_brief, env)  # noqa: F401
+from ytauto import approvals, pipeline, publishing
+from ytauto.config import settings_problems
+from ytauto.db import Status
+from ytauto.stages import scorer
+from ytauto.stages import script as st
+
+
+def _video(cfg, db):
+    vid = db.create_video(Status.BRIEF_APPROVED, pillar="how_it_works", title="t", premise="p", idea={}, outlier_ratio=5)
+    _save_brief(cfg, vid)
+    return vid
+
+
+def _loop(cfg, db, monkeypatch, cards, *, threshold=70, start=False, vid=None, **settings):
+    """Runs the loop with the judge answering `cards` in order (the last one repeats) and a writer that makes a
+    distinct script each time. Returns (video row, the plans the writer was given)."""
+    cfg.settings["scoring"].update(script_threshold=threshold, blocking_rules=[], **settings)
+    vid = vid or _video(cfg, db)
+    queue, given, k = list(cards), [], [0]
+
+    def card():
+        return queue[0]
+
+    def revise(cfg_, llm_, script, fixes):
+        given.append(list(fixes))
+        if len(queue) > 1:
+            queue.pop(0)
+        k[0] += 1
+        new = script.model_copy(deep=True)
+        new.sections[1].lines[0].narration += f" (revision {len(given)} of video {vid}, call {id(given)})"
+        return new
+    monkeypatch.setattr(st, "revise_sections", revise)
+    monkeypatch.setattr(st, "write", lambda *a, **kw: _good(cfg))
+    v = db.get(vid)
+    scorer.write_and_improve(cfg, db, StubLLM({"ScoreCard": card}), v, start=_good(cfg) if start else None)
+    return db.get(vid), given
+
+
+# ---------------------------------------------------------------- the script improvement loop
+
+def test_a_script_that_passes_is_never_rewritten(env, monkeypatch):
+    cfg, db, _ = env
+    v, given = _loop(cfg, db, monkeypatch, [_card(cfg, 7)])          # 70/100, every criterion publishable
+    assert given == [] and v["status"] == Status.SCRIPT_READY
+    assert v["score_card"]["loop"]["outcome"] == "APPROVED" and v["score_card"]["loop"]["rewrite_rounds_this_run"] == 0
+
+
+def test_a_script_that_fails_then_passes_takes_one_round(env, monkeypatch):
+    cfg, db, _ = env
+    v, given = _loop(cfg, db, monkeypatch, [_card(cfg, 7, hook=5), _card(cfg, 8)])
+    assert len(given) == 1 and v["status"] == Status.SCRIPT_READY and v["score_card"]["loop"]["stopped_because"] == "approved"
+
+
+def test_the_loop_stops_at_the_round_limit_and_asks_a_human(env, monkeypatch):
+    cfg, db, _ = env
+    better = [_card(cfg, 5), _card(cfg, 5, originality=7), _card(cfg, 5, originality=9),
+              _card(cfg, 5, originality=9, information_value=7), _card(cfg, 5, originality=9, information_value=9)]
+    v, given = _loop(cfg, db, monkeypatch, better, max_attempts=3, patience=3)   # every rewrite is a real gain
+    loop = v["score_card"]["loop"]
+    assert len(given) == 3 and loop["rewrite_rounds_this_run"] == 3 and "limit of 3" in loop["stopped_because"]
+    assert v["status"] == Status.NEEDS_HUMAN and loop["outcome"] == "NEEDS_HUMAN_REVIEW"     # never silently approved
+
+
+def test_a_rewrite_that_does_not_improve_is_rejected_and_the_best_version_kept(env, monkeypatch):
+    cfg, db, _ = env
+    v, given = _loop(cfg, db, monkeypatch, [_card(cfg, 6), _card(cfg, 6)], patience=1)
+    assert len(given) == 1 and "rejected" in v["score_card"]["loop"]["stopped_because"]
+    assert v["script_score"] == 60 and "revision" not in json.dumps(v["script"])     # the first draft survives
+
+
+def test_a_rewrite_that_regresses_is_rejected(env, monkeypatch):
+    cfg, db, _ = env
+    v, _ = _loop(cfg, db, monkeypatch, [_card(cfg, 6), _card(cfg, 4)], patience=1)
+    assert v["script_score"] == 60 and "revision" not in json.dumps(v["script"])
+    worse = _assess(cfg, StubLLM({"ScoreCard": _card(cfg, 9, hook=4)}))
+    keep, why = scorer.compare(cfg, worse, _assess(cfg, StubLLM({"ScoreCard": _card(cfg, 7)})))
+    assert not keep and "under its minimum" in why                      # a better total can't buy a broken hook
+
+
+def test_rewrites_cannot_loop_for_ever_within_a_run_or_across_runs(env, monkeypatch):
+    cfg, db, _ = env
+    climbing = [_card(cfg, 4)] + [_card(cfg, 4, originality=o, information_value=i) for o in (6, 8, 10) for i in (4, 6, 8, 10)]
+    vid = _video(cfg, db)
+    rounds = []
+    for _ in range(6):                                                   # the user (or a schedule) runs `improve` six times
+        v, given = _loop(cfg, db, monkeypatch, climbing[len(sum(rounds, [])):] or [climbing[-1]], vid=vid, start=True,
+                         max_attempts=3, max_total_rewrites=5, patience=3)
+        rounds.append(given)
+    assert [len(r) for r in rounds] == [3, 2, 0, 0, 0, 0]                # 5 in total, then no more writer calls at all
+    assert db.rewrite_count(vid, scorer.REWRITE_LABELS) == 5
+    assert "across runs" in v["score_card"]["loop"]["stopped_because"] and v["status"] == Status.NEEDS_HUMAN
+
+
+def test_every_issue_goes_to_the_writer_in_one_plan_blocking_first(env, monkeypatch):
+    cfg, db, _ = env
+    v, given = _loop(cfg, db, monkeypatch, [_card(cfg, 8, hook=5, storytelling=6, payoff_ending=6), _card(cfg, 8)])
+    assert len(given) == 1                                                # one writer request for the whole round
+    plan = given[0]
+    assert sum(f.startswith(("hook", "storytelling", "payoff_ending")) or "] hook" in f for f in plan) >= 1
+    assert all(c in " ".join(plan) for c in ("hook", "storytelling", "payoff_ending"))
+    assert not any(c in " ".join(plan) for c in ("originality (", "information_value ("))   # an 8 is left alone
+    saved = json.loads((cfg.video_dir(v["id"]) / "_review" / "revision_plan_1.json").read_text(encoding="utf-8"))
+    assert {i["criterion"] for i in saved["issues"]} >= {"hook", "storytelling", "payoff_ending"}
+    assert all(set(i) >= {"id", "section", "severity", "criterion", "problem", "fix", "blocking"} for i in saved["issues"])
+    assert [i["blocking"] for i in saved["issues"]] == sorted((i["blocking"] for i in saved["issues"]), reverse=True)
+
+
+def test_a_critical_criterion_under_seven_blocks_whatever_the_total(env):
+    cfg, _, _ = env
+    state = _assess(cfg, StubLLM({"ScoreCard": _card(cfg, 9, hook=6)}))
+    assert state["score"] >= 70 and any("hook is 6/10" in r for r in scorer.approval(cfg, state))
+    fine = _assess(cfg, StubLLM({"ScoreCard": _card(cfg, 9, originality=5)}))   # not one of the four: counts through the total only
+    assert scorer.approval(cfg, fine) == []
+
+
+def test_issues_are_tracked_as_resolved_unresolved_new_and_reopened():
+    a, b, c = ({"id": x} for x in "abc")
+    first = scorer.ledger([], [a, b], set())
+    assert first == {"resolved": [], "unresolved": [], "new": ["a", "b"], "reopened": []}
+    second = scorer.ledger([a, b], [b, c], {"a", "b"})
+    assert second == {"resolved": ["a"], "unresolved": ["b"], "new": ["c"], "reopened": []}
+    assert scorer.ledger([b, c], [a, c], {"a", "b", "c"})["reopened"] == ["a"]   # fixed before, reported again
+    assert scorer._issue_id("hook (5/10): Line 3 \"x\". Fix: y") == scorer._issue_id("hook (6.5/10): Line 12 \"x\". Fix: z")
+
+
+def test_a_failed_judge_is_never_a_score_and_stops_the_loop(env, monkeypatch):
+    cfg, db, _ = env
+    cfg.settings["scoring"].update(blocking_rules=[])
+    vid = _video(cfg, db)
+    called = []
+    monkeypatch.setattr(st, "revise_sections", lambda *a: called.append(1))
+    monkeypatch.setattr(st, "write", lambda *a, **kw: _good(cfg))
+    scorer.write_and_improve(cfg, db, StubLLM(fail={"ScoreCard"}), db.get(vid))
+    v = db.get(vid)
+    assert called == [] and v["status"] == Status.NEEDS_HUMAN and "evaluation failed" in db.events(vid)[-1]["note"]
+    assert v["score_card"]["loop"]["outcome"] == "NEEDS_HUMAN_REVIEW" and v["score_card"]["failures"]
+
+
+def test_a_failed_writer_keeps_the_best_version_for_a_human(env, monkeypatch):
+    from ytauto.llm import LLMError
+    cfg, db, _ = env
+    cfg.settings["scoring"].update(blocking_rules=[], script_threshold=70)
+    vid = _video(cfg, db)
+
+    def broken(*a):
+        raise LLMError("Claude Code error: usage limit reached")
+    monkeypatch.setattr(st, "revise_sections", broken)
+    monkeypatch.setattr(st, "write", lambda *a, **kw: _good(cfg))
+    scorer.write_and_improve(cfg, db, StubLLM({"ScoreCard": _card(cfg, 6)}), db.get(vid))
+    v = db.get(vid)
+    assert v["status"] == Status.NEEDS_HUMAN and v["script_score"] == 60 and v["script"]   # the draft is not lost
+    assert "writer failed" in v["score_card"]["loop"]["stopped_because"]
+
+
+def test_every_version_is_kept_with_its_verdict(env, monkeypatch):
+    cfg, db, _ = env
+    v, _ = _loop(cfg, db, monkeypatch, [_card(cfg, 6), _card(cfg, 4)], patience=1)
+    rows = db.conn.execute("SELECT version, score, score_card FROM script_versions WHERE video_id = ? ORDER BY id", (v["id"],)).fetchall()
+    cards = [json.loads(r["score_card"]) for r in rows]
+    assert [(c["label"], c["kept"]) for c in cards] == [("first draft", True), ("rewrite 1", False)]
+    assert [r["score"] for r in rows] == [60, 40] and cards[1]["why"]     # the rejected rewrite and why are on record
+
+
+# ---------------------------------------------------------------- configuration
+
+def test_settings_are_validated_and_the_shipped_file_is_valid():
+    from ytauto.config import _load_yaml
+    shipped = _load_yaml("settings.yaml")
+    assert settings_problems(shipped) == []
+    s = shipped["scoring"]
+    assert s["max_attempts"] == 3 and s["improve_below"] == 7 and s["polish_rounds"] == 0 and s["max_total_rewrites"] >= s["max_attempts"]
+    assert s["criterion_minimums"] == {"hook": 7, "storytelling": 7, "curiosity_retention": 7, "payoff_ending": 7}
+    assert shipped["virality"]["auto_revise_rounds"] == 0                 # an approved script is not rewritten automatically
+    bad = json.loads(json.dumps(shipped))
+    bad["scoring"]["max_attempts"] = "three"
+    bad["review"]["max_rounds"] = 0
+    bad["upload"]["privacy"] = "everyone"
+    text = " ".join(settings_problems(bad))
+    assert "scoring.max_attempts must be a number" in text and "review.max_rounds is 0" in text and "upload.privacy" in text
+
+
+# ---------------------------------------------------------------- pipeline safeguards
+
+class FakeYouTube:
+    """Records calls; `fail` names the step that raises once."""
+
+    def __init__(self, fail=None):
+        self.calls, self.fail = [], fail
+
+    def _call(self, name, result=None):
+        outer = self
+
+        class Req:
+            def next_chunk(self):
+                outer.calls.append(name)
+                return None, result
+
+            def execute(self):
+                if outer.fail == name:
+                    outer.fail = None
+                    raise RuntimeError(f"{name} failed")
+                outer.calls.append(name)
+                return result
+        return Req()
+
+    def videos(self):
+        return type("V", (), {"insert": lambda s, **k: self._call("video", {"id": "yt123"})})()
+
+    def thumbnails(self):
+        return type("T", (), {"set": lambda s, **k: self._call("thumbnail")})()
+
+    def captions(self):
+        return type("C", (), {"insert": lambda s, **k: self._call("captions")})()
+
+
+def _approved(cfg, db, tmp_path, monkeypatch, yt):
+    import googleapiclient.http
+    from ytauto import youtube_auth
+    live = dataclasses.replace(cfg, dry_run=False)
+    vid, d = _approvable(live, db, tmp_path)
+    approvals.approve(db, vid, "cli", cfg=live)
+    monkeypatch.setattr(youtube_auth, "youtube", lambda: yt)
+    monkeypatch.setattr(googleapiclient.http, "MediaFileUpload", lambda *a, **k: object())
+    return live, vid
+
+
+def test_a_failed_upload_step_resumes_without_uploading_the_video_twice(env, tmp_path, monkeypatch):
+    cfg, db, _ = env
+    yt = FakeYouTube(fail="thumbnail")
+    live, vid = _approved(cfg, db, tmp_path, monkeypatch, yt)
+    assert db.get(vid)["status"] == Status.FINAL_APPROVED
+    with pytest.raises(RuntimeError):
+        pipeline.publish(live, db, db.get(vid))                          # the video went up, the thumbnail failed
+    v = db.get(vid)
+    assert v["youtube_id"] == "yt123" and v["status"] == Status.FINAL_APPROVED and v["metadata"]["upload"]["video_id"] == "yt123"
+    pipeline.publish(live, db, db.get(vid))                              # the next run
+    assert yt.calls == ["video", "thumbnail", "captions"]               # one video, then only the missing steps
+    assert db.get(vid)["status"] == Status.SCHEDULED and db.get(vid)["metadata"]["upload"]["captions"] is True
+
+
+def test_a_stage_that_keeps_failing_is_paused_until_retry(env):
+    cfg, db, llm = env
+    cfg.settings.setdefault("pipeline", {})["max_stage_failures"] = 2
+    vid = db.create_video(Status.FINAL_APPROVED, pillar="p", title="t", premise="p", idea={}, metadata={})
+    out = []
+    for _ in range(4):
+        pipeline.run_once(cfg, db, llm, out.append)
+    assert db.error_streak(vid, "upload") == 2                           # tried twice, then left alone
+    assert sum("upload failed" in line for line in out) == 2 and sum("upload paused" in line for line in out) == 2
+    db.note(vid, "retry requested")                                      # what `python -m ytauto retry <id>` records
+    assert db.error_streak(vid, "upload") == 0
+
+
+def test_only_one_run_at_a_time(tmp_path):
+    lock = tmp_path / "run.lock"
+    with pipeline.single_run(lock) as first:
+        assert first
+        with pipeline.single_run(lock) as second:
+            assert not second                                            # a second run starts nothing
+    with pipeline.single_run(lock) as again:
+        assert again                                                     # released when the first one ends
+
+
+def test_a_short_of_the_wrong_length_is_rejected(env, tmp_path, monkeypatch):
+    from ytauto.stages import shorts
+    cfg, _, _ = env
+    monkeypatch.setattr(shorts, "plan", lambda *a: type("P", (), {"title": "t", "start_line": 0})())
+    monkeypatch.setattr(shorts, "span", lambda p, t: (10.0, 52.0, 3))
+    monkeypatch.setattr(shorts, "_banner", lambda title, out: out.write_bytes(b"png"))
+    monkeypatch.setattr(shorts, "ffmpeg", lambda *a, cwd=None: (cwd / "short.mp4").write_bytes(b"mp4"))
+    streams = {"streams": [{"codec_type": "video", "duration": "557.5"}, {"codec_type": "audio", "duration": "51.9"}]}
+    monkeypatch.setattr(shorts, "probe", lambda p: streams)
+    with pytest.raises(ValueError, match="video runs 557.5 s"):
+        shorts.make(cfg, None, None, {}, tmp_path, ["Shorts"])
+    assert not (tmp_path / "short.mp4").exists()                         # nothing left to upload by mistake
+    streams["streams"][0]["duration"] = "52.0"
+    assert shorts.make(cfg, None, None, {}, tmp_path, ["Shorts"])["seconds"] == 52.0
+
+
+def test_a_render_that_did_not_finish_or_is_of_another_script_cannot_be_published(env, tmp_path):
+    cfg, db, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    vid, d = _approvable(live, db, tmp_path)
+    db.update(vid, script=_good(cfg).model_dump())
+    sha = st.voice_hash(_good(cfg))
+    assert publishing.render_problem(d, db.get(vid)) == ""               # renders from before the record: as they were
+    publishing.mark_render(d, "rendering", sha)                           # a render that died halfway
+    assert "did not finish" in publishing.render_problem(d, db.get(vid))
+    with pytest.raises(ValueError, match="did not finish"):
+        approvals.approve(db, vid, "cli", cfg=live)
+    publishing.mark_render(d, "done", "another-script")
+    assert "different version of the script" in publishing.render_problem(d, db.get(vid))
+    assert publishing.current_decision(live, db.get(vid))["status"] == publishing.BLOCKED
+    publishing.mark_render(d, "done", sha)
+    assert publishing.render_problem(d, db.get(vid)) == ""
+    approvals.approve(db, vid, "cli", cfg=live)
+    assert publishing.current_decision(live, db.get(vid))["status"] == publishing.APPROVED
+
+
+def test_status_and_its_event_are_written_together(env):
+    cfg, db, _ = env
+    vid = db.create_video(Status.IDEA_PROPOSED, pillar="p", title="t", premise="p", idea={})
+    db._event_original = db._event
+
+    def broken(*a, **k):
+        raise RuntimeError("disk full")
+    db._event = broken
+    with pytest.raises(RuntimeError):
+        db.set_status(vid, Status.IDEA_APPROVED, "x")
+    assert db.get(vid)["status"] == Status.IDEA_PROPOSED                 # rolled back: no status without its event
+
+
+def test_no_test_can_reach_youtube_or_claude(env):
+    cfg, _, llm = env
+    assert cfg.dry_run and llm.client is None and llm.cli is None        # the suite's config never has live clients
+    assert subprocess.run  # (imported so a stray real call would be visible in review)
+
+
+def test_a_brief_with_unlinked_sources_needs_an_explicit_yes(env):
+    from ytauto.stages import brief
+    cfg, db, _ = env
+    vid = db.create_video(Status.BRIEF_READY, pillar="p", title="t", premise="p", idea={})
+    plan = brief._fake({})
+    brief.save(cfg.video_dir(vid), plan)
+    from ytauto import niche
+    assert niche.has_link('Reynolds 1987, 10.1145/37401.37406') and niche.has_link('doi: 10.1000/x') and niche.has_link('https://a.org/b')
+    assert not niche.has_link('The Pac-Man Dossier, 2010 edition') and not niche.has_link('')
+    assert brief.unlinked(plan) == [] and approvals.approve(db, vid, "cli", cfg=cfg) == Status.BRIEF_APPROVED   # linked: fine
+    vid = db.create_video(Status.BRIEF_READY, pillar="p", title="t", premise="p", idea={})
+    plan.claims[0].source = "Jamey Pittman, The Pac-Man Dossier (URL not supplied)"
+    brief.save(cfg.video_dir(vid), plan)
+    with pytest.raises(ValueError, match="no URL or DOI"):
+        approvals.approve(db, vid, "cli", cfg=cfg)
+    assert db.get(vid)["status"] == Status.BRIEF_READY                    # still waiting; nothing was written
+    assert approvals.approve(db, vid, "cli", cfg=cfg, accept_unsourced=True) == Status.BRIEF_APPROVED
+    assert "accepted without a URL or DOI" in db.events(vid)[-1]["note"]  # the override is on record

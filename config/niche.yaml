@@ -1,0 +1,275 @@
+# Spark and Proof: the single source of truth for who the channel is, what it makes and the editorial rules every
+# stage follows (ideas, brief, script, scoring, fact check, packaging, Shorts, review, analytics).
+# Read through ytauto/niche.py, which validates it at start-up and fills defaults for older versions of this file.
+
+# ---------------------------------------------------------------- brand (authoritative: don't change)
+channel_name: "Spark and Proof"      # always the full name, always "and", never "Spark & Proof"
+channel_handle: "@SparkAndProof"
+tagline: "Science, explained with evidence."
+language: en
+signature_outro: "This was Spark and Proof, where every claim comes with its source. Subscribe for more stories like this."
+
+# The promise every video keeps. The name teaches viewers the format.
+positioning:
+  spark: "Ask a genuinely surprising scientific or technological question."
+  investigation: "Follow the research, experiments, engineering and discoveries that help answer it."
+  proof: "Explain what the evidence actually demonstrates, what remains uncertain and why it matters."
+  principles:
+    - Start with a compelling question.
+    - Establish why the question matters.
+    - Investigate the underlying science or technology.
+    - Reveal unexpected discoveries.
+    - Explain the evidence.
+    - Distinguish established findings from uncertainty.
+    - Finish with a satisfying answer to the opening question.
+  suspense_rule: >-
+    Suspense comes from genuine scientific mysteries, engineering challenges, unanswered questions and unexpected
+    findings. Never manufacture it with exaggerated claims.
+
+# ---------------------------------------------------------------- audience
+audience:
+  primary:
+    description: >-
+      Curious adults who enjoy understanding complex scientific discoveries, engineering systems and emerging
+      technologies without needing a technical background.
+  secondary:
+    description: >-
+      Students, science enthusiasts and technology enthusiasts seeking clear explanations supported by credible
+      evidence.
+  knowledge_level: >-
+    Assume basic everyday knowledge. Explain technical concepts in plain language without oversimplifying the
+    underlying science.
+  interests:
+    - science documentaries
+    - engineering discoveries
+    - emerging technologies
+    - space and astronomy
+    - scientific breakthroughs
+    - artificial intelligence
+    - how complex systems work
+  viewer_expectation: >-
+    Viewers should finish a video understanding the discovery or mechanism well enough to explain it to a friend.
+  age_range: "approximately 16-44"   # context only: writing optimises for curiosity, clarity and accessibility, not age
+
+# ---------------------------------------------------------------- tone
+tone:
+  voice: >-
+    An intelligent documentary storyteller explaining something fascinating to a curious friend.
+  use: [suspense, genuine curiosity, real-world stakes, meaningful discoveries, evidence-led reveals, plain language,
+        clear explanations, natural spoken English]
+  avoid: ["\"SHOCKING\"", fake urgency, fear-bait, generic AI introductions, repetitive rhetorical questions,
+          excessive dramatic adjectives, unnecessary jargon, unsupported certainty, generic conclusions]
+
+# ---------------------------------------------------------------- pillars (names and shares are fixed; shares sum to 1.0)
+pillars:
+  how_it_works:
+    share: 0.30
+    label: "How It Works"
+    brief: "The real engineering and science behind everyday and record-breaking things: fiber optics, GPS, computer chips, bridges, aircraft, the human body, communication and energy systems."
+    central_question: "How does this actually work?"
+    search_terms: ["how it actually works engineering", "engineering explained documentary", "how does it work inside"]
+  science_breakthroughs:
+    share: 0.30
+    label: "Science Breakthroughs"
+    brief: "New discoveries explained from the original research: biology, neuroscience, physics, materials science, medical research, experiments. What researchers found, how, what evidence supports it, why it matters and what remains unknown. A new study is not automatically an established breakthrough."
+    central_question: "What did researchers discover, and how sure are they?"
+    search_terms: ["new study explained", "scientists discovered how", "unexpected experiment result"]
+  space_and_earth:
+    share: 0.20
+    label: "Space & Earth"
+    brief: "Space, planets, the Sun, oceans, climate and Earth's hidden processes, each video built around one surprising question."
+    central_question: "What is really happening out there, or down there?"
+    search_terms: ["what's inside the sun explained", "deep ocean discovery explained", "planet formation explained"]
+  ai_and_future:
+    share: 0.20
+    label: "AI & Future"
+    brief: "How AI and emerging technologies actually work, and evidence-based scenarios for the next 10-20 years. Always separate existing technology, demonstrated capabilities, research prototypes, experimental possibilities and speculation."
+    central_question: "How does this technology really work, and what can it actually do?"
+    search_terms: ["how AI actually works", "AI research explained", "future technology research explained"]
+
+# One primary pillar per idea, decided by the central question and narrative purpose. These rules break ties when
+# a topic fits several pillars; the subject words are a check on the planner's choice, not the decision itself.
+pillar_rules:
+  - pillar: ai_and_future
+    when: "The central question is about artificial intelligence, machine learning or a technology that is still emerging (even 'how does it work' questions about AI)."
+    subjects: ["ai", "artificial intelligence", "machine learning", "neural network", "language model", "llm", "chatbot", "robot", "robotics", "quantum computer", "future technology"]
+  - pillar: space_and_earth
+    when: "The central question is about space, a planet, the Sun, the oceans, the climate or Earth's hidden processes (including new discoveries about them)."
+    subjects: ["sun", "solar", "planet", "mars", "moon", "jupiter", "saturn", "venus", "star", "galaxy", "black hole", "asteroid", "comet", "universe", "ocean", "deep sea", "seafloor", "volcano", "earthquake", "climate", "magnetic field", "earth's", "atmosphere"]
+  - pillar: how_it_works
+    when: "The central question asks how an existing thing, system or machine works (GPS, chips, bridges, aircraft, the body)."
+    subjects: ["how does", "how do", "how is", "works", "work?", "mechanism", "engineering", "inside a", "inside the"]
+  - pillar: science_breakthroughs
+    when: "The central question is about a new discovery, study or experiment and what it shows."
+    subjects: ["discover", "discovery", "study", "studies", "researchers", "scientists", "experiment", "found", "breakthrough", "new material"]
+
+pillar_distribution:
+  tracking_window: 30          # most recent published videos counted
+  basis: published_videos      # only videos uploaded to YouTube count
+  count_rejected_ideas: false
+  count_unpublished_ideas: false
+  allow_performance_adjustments: false   # target shares never change automatically
+  min_sample: 6                # below this many published videos, report the mix but don't call pillars over or under
+  tolerance: 0.10              # actual share this far from target is over- or under-represented
+
+# ---------------------------------------------------------------- topic discovery and selection
+discovery:                     # what the idea stage looks for, beyond broad keyword searches
+  scientific: [recently published research, unexpected experimental findings, scientific disagreements, unexplained phenomena, new observations, breakthroughs supported by credible evidence]
+  engineering: [engineering challenges, unusual engineering solutions, record-breaking structures, hidden mechanisms, technology failures and improvements, complex systems explained simply]
+  curiosity: [counterintuitive facts, questions people frequently misunderstand, things that seem impossible but are scientifically explainable, everyday phenomena with surprising explanations, unanswered questions with credible research behind them]
+  emerging_technology: [new AI capabilities, scientific prototypes, emerging materials, robotics, computing, energy technologies, future technology research]
+  search_terms:                # extra YouTube searches per discovery category (each costs 100 quota units)
+    scientific: ["scientists finally explain", "mystery solved science"]
+    engineering: ["engineering failure explained", "hardest engineering problem"]
+    curiosity: ["why does this happen science", "counterintuitive physics"]
+    emerging_technology: ["new technology prototype explained"]
+
+topic_scoring:                 # topic-selection score: separate from script quality and the Virality Score
+  criteria:
+    audience_curiosity: {weight: 20, guide: "Would the audience genuinely want the answer? Is there a real question?"}
+    research_credibility: {weight: 20, guide: "Is there peer-reviewed research or agency data behind it, not just a press release or viral claim?"}
+    storytelling_potential: {weight: 15, guide: "Is there a mystery, an investigation and a turning point, not just a list of facts?"}
+    novelty: {weight: 15, guide: "Does it offer something meaningfully different from the competing videos?"}
+    visual_potential: {weight: 10, guide: "Can it be shown with real footage, demonstrations or clear graphics?"}
+    audience_relevance: {weight: 10, guide: "Does it connect to the viewer's world or to something they care about?"}
+    evergreen_value: {weight: 5, guide: "Will it still be worth watching in two years?"}
+    timeliness: {weight: 5, guide: "Is there a recent reason to make it now?"}
+  min_research_credibility: 5  # 0-10: below this the idea is flagged needs_research and never recommended
+  balance_bonus: 5             # at most this many points for an under-represented pillar (never rescues weak evidence)
+
+# ---------------------------------------------------------------- storytelling
+storytelling:
+  framework:                   # a flexible order of beats; use what the topic needs, at the length it needs
+    - {id: spark, does: "Open with a surprising question and an immediate curiosity gap. No greeting, no introduction."}
+    - {id: stakes, does: "Why the question matters and what the viewer will understand by the end."}
+    - {id: context, does: "Only the background needed to follow the investigation; no history lesson."}
+    - {id: investigation, does: "Follow the evidence, experiments and engineering as a narrative, not disconnected facts."}
+    - {id: turning_point, does: "The unexpected finding that changes or deepens the viewer's understanding."}
+    - {id: deeper_explanation, does: "The mechanism behind it, with comparisons, demonstrations and plain language."}
+    - {id: limitations, does: "Uncertainty, conflicting evidence and unanswered questions; never hide weaknesses."}
+    - {id: proof, does: "Return to the opening question: what the evidence actually establishes."}
+    - {id: closing_thought, does: "Why it matters, leading naturally into the signature outro."}
+  rules:
+    - Do not force identical section lengths or the same structure for every topic.
+    - Avoid repetitive AI-sounding storytelling patterns and artificial cliffhangers.
+    - Every section adds information or moves the story forward.
+    - The final thought before the outro is written for this video; never a stock transition line.
+    - The subscribe ask comes only in the outro, never inside the final explanation.
+  first_heading: "The Spark"
+  last_heading: "The Proof"
+
+# ---------------------------------------------------------------- format and narration
+format:
+  target_minutes: 14
+  min_minutes: 12
+  max_minutes: 18
+  words_per_minute: 145        # Kokoro bm_george incl. pauses; the measured pace of recorded videos replaces it once known
+  hook_target_seconds: 15
+  hook_max_words: 40           # 15 s at 145 wpm is about 36 words
+  avoid:
+    - "daily news reads"
+    - "gadget or product reviews"
+    - "clickbait about 'China's new invention'"
+    - "pseudoscience, conspiracy or unproven health claims"
+    - "claims without a source"
+
+# ---------------------------------------------------------------- research and evidence
+research:
+  source_hierarchy:            # strongest first
+    - peer_reviewed_research
+    - official_scientific_agencies
+    - systematic_reviews_and_meta_analyses
+    - reputable_scientific_publications
+    - established_news_organizations
+  preprint_policy: "Preprints must be explicitly identified as not yet peer-reviewed."
+  single_study_policy: "Do not present a single study as established scientific consensus unless broader evidence supports that conclusion."
+  conflicting_evidence_policy: "Explain credible disagreements and limitations rather than hiding them."
+  claim_verification: required
+  unverifiable_claim_policy: "Find stronger evidence, rewrite the claim with appropriate uncertainty, or remove it. Never approve it silently."
+
+evidence_levels:               # how sure the evidence is, and the language it allows in the script
+  established_fact: "Scientists have demonstrated..."
+  strong_supporting_evidence: "Multiple studies suggest..."
+  preliminary_finding: "An early study found..."
+  scientific_hypothesis: "Researchers hypothesize..."
+  researcher_interpretation: "The researchers interpret this as..."
+  future_speculation: "One possible future scenario is..."
+
+# ---------------------------------------------------------------- editorial limits
+banned_topics:                 # never proposed or written
+  - personalized medical advice
+  - treatment recommendations
+  - investment advice
+  - election predictions
+editorial_restrictions:        # never in any video
+  - fabricated research
+  - fabricated citations
+  - unsupported health claims
+  - conspiracy theories presented as facts
+  - pseudoscience presented as established science
+  - misleading interpretations of scientific studies
+  - fabricated expert quotations
+  - guaranteed predictions about future technology
+  - financial recommendations disguised as technology analysis
+  - exaggerated scientific claims
+  - fear-based clickbait
+medical_policy: >-
+  Explaining medical research is allowed when it is evidence-backed: how a clinical trial works, how a newly studied
+  drug acts, the limits of medical research. Telling viewers what to take, recommending treatment for anyone's
+  condition, or calling an experimental treatment a proven cure is not allowed.
+sensitive_review: [health, medicine, medical, disease, cancer, vaccine, drug, treatment, therapy, diet, nutrition, mental health]   # claims on these topics need your review when critical
+
+# ---------------------------------------------------------------- packaging
+packaging:
+  title:
+    principles: [curiosity_driven, scientifically_accurate, specific, understandable, aligned_with_video_content]
+    mix: {curiosity: 4, mystery: 4, unexpected: 3, how_it_works: 3, consequence: 3, counterintuitive: 3}   # 20 candidates
+    max_chars: 60              # the channel's limit (YouTube cuts long titles on phones)
+    banned_phrases: ["scientists are shocked", "scientists stunned", "you won't believe", "amazing technology explained", "mind-blowing", "will change everything", "changed forever", "this changes everything"]
+    scoring:                   # title score, weights sum to 100 (never overrides accuracy)
+      curiosity: {weight: 25, guide: "Curiosity and click appeal: a real gap the viewer wants closed."}
+      clarity: {weight: 15, guide: "Topic clarity: the subject is understood at a glance."}
+      appeal: {weight: 15, guide: "Emotional or intellectual appeal."}
+      relevance: {weight: 15, guide: "Audience relevance: matters to curious non-specialists, including new viewers."}
+      originality: {weight: 10, guide: "Originality: not a formula, not a near-copy of existing videos."}
+      search: {weight: 10, guide: "Search relevance: contains words people actually search, naturally (judged, not measured)."}
+      thumbnail: {weight: 10, guide: "Thumbnail compatibility: leaves room for a picture that adds curiosity, not repetition."}
+    bands: [[90, "exceptional"], [80, "strong"], [70, "good"], [60, "needs work"], [0, "weak: reject"]]
+    min_score: 60
+  thumbnail:
+    principles: [one_clear_visual_idea, strong_visual_contrast, minimal_text, mobile_readability, consistent_brand_identity]
+    approaches: [mystery, unexpected, scale, hidden_world, consequence]   # five concepts per video, genuinely different
+    max_words: 4                 # text on the thumbnail; "" (no text) is preferred when the image says it
+    style: "Premium cinematic documentary: photorealistic or high-quality cinematic 3D, one dominant subject, depth from foreground to background, professional lighting, deep navy shadows with a warm yellow accent, the left 45% darker and uncluttered for the text."
+    negative: "text, letters, numbers, logos, watermarks, arrows, circles, emoji, cartoon style, clip art, generic stock-photo look, cluttered background, rainbow gradients, distorted hands or faces, fake UI, misleading scale"
+    scoring:                     # thumbnail concept score, weights sum to 100 (never overrides accuracy)
+      impact: {weight: 15, guide: "Immediate visual impact: stops the scroll within a second."}
+      curiosity: {weight: 20, guide: "Curiosity gap: makes the viewer ask how, why or what they are missing."}
+      mobile: {weight: 15, guide: "Mobile readability: subject and any text clear at phone size."}
+      clarity: {weight: 15, guide: "Topic clarity: the subject is recognisable at once."}
+      appeal: {weight: 10, guide: "Emotional or intellectual appeal."}
+      simplicity: {weight: 10, guide: "Visual simplicity: one subject, one message."}
+      synergy: {weight: 10, guide: "Title-thumbnail synergy: one question together, no repeated words."}
+      brand: {weight: 5, guide: "Brand consistency: looks like Spark and Proof without looking repetitive."}
+    bands: [[90, "exceptional: prioritise for testing"], [80, "strong: shortlist"], [70, "good: usable"], [60, "weak: needs work"], [0, "reject and rethink"]]
+    min_score: 60
+  restrictions: [misleading_visuals, unsupported_claims, fake_urgency, exaggerated_promises, title_script_mismatch]
+  note: "Title and thumbnail complement each other rather than repeat the same message; the finished script must deliver what they promise."
+
+# ---------------------------------------------------------------- Shorts (the flagship stays 12-18 min)
+shorts:
+  enabled: true
+  source: flagship_videos
+  purpose: [discovery, audience_growth, testing_curiosity_hooks]
+  principles: [one_question_per_short, one_main_discovery, standalone_value, accurate_scientific_context, natural_channel_identity]
+
+# ---------------------------------------------------------------- business context (never a scoring input)
+market_research:
+  source: "AIR market research report"
+  report_date: "2026-10"
+  category: "Education & Science"
+  reported_median_rpm_usd: 10.22
+  reported_comparison: "approximately 4.4x Gadgets & Tech"
+  verified: false
+  usage: business_planning_only
+  note: "Reported figures, not verified. RPM depends on audience geography, seasonality, video length, advertiser demand and more; it is never used to pick or score topics and promises no revenue."

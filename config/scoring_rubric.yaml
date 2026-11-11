@@ -1,0 +1,29 @@
+# Script quality score (0-100): what the script itself does for a viewer. Weights must sum to 100.
+# Topic demand is NOT part of this score: ytauto/stages/scorer.py computes "topic potential" separately from the
+# idea's research data and shows it beside this score. Each criterion is judged 0-10 (7 = publishable).
+# Recalibrate the weights against measured retention (python -m ytauto report) once ~30 videos have data.
+criteria:
+  hook:
+    weight: 15
+    guide: "Hook and opening. Does the first sentence grab attention at once and create curiosity? Does it open on an intriguing problem, mystery or unexpected discovery, with no greeting or throat-clearing? Is there a clear reason to keep watching?"
+  storytelling:
+    weight: 15
+    guide: "Does the script progress logically, each section connecting naturally to the next and building towards a meaningful discovery? Are explanations easy to follow? Is there no unnecessary information?"
+  curiosity_retention:
+    weight: 20
+    guide: "Curiosity and retention. Does the script keep creating reasons to watch? Are curiosity gaps opened and then resolved? Are surprising revelations spread through the video rather than bunched? Are there boring or repetitive stretches? Does each section pay something off?"
+  information_value:
+    weight: 10
+    guide: "Does the viewer learn something valuable, relevant to this audience and explained understandably? Are factual claims supported?"
+  emotional_engagement:
+    weight: 10
+    guide: "Does it create surprise, excitement, anticipation or amazement? Does it make viewers care about the outcome and say why the discovery matters?"
+  visual_storytelling:
+    weight: 10
+    guide: "Does the narration create chances for compelling visuals? Are the visual notes specific? Are there chances for animation, comparisons, demonstrations and cinematic sequences?"
+  originality:
+    weight: 10
+    guide: "Is the angle distinctive? Does it avoid generic AI-sounding explanations? Does it make interesting connections or offer unexpected insights?"
+  payoff_ending:
+    weight: 10
+    guide: "Payoff and ending. Does the script deliver what the opening promised and answer every major question? Does the conclusion leave a memorable impression? Is the channel's subscribe ask integrated naturally?"

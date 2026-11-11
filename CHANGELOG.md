@@ -1,0 +1,94 @@
+# Changelog
+
+## 2026-11-11: architecture audit
+
+A backup of the code, config and database from before these changes is in `backups/`.
+
+### Script improvement loop
+
+- **Rewrites are limited per video, not only per run.** New `scoring.max_total_rewrites` (6). Re-running `improve`
+  can no longer rewrite a script without end; `--force` lifts the limit for one run.
+- **Only what is below the bar is rewritten.** `scoring.improve_below` 9 to 7: a criterion at 7 or 8 no longer gets a fix.
+- **Four criteria must each reach 7**: hook, storytelling, curiosity and retention, payoff (`scoring.criterion_minimums`).
+  Before, only the total counted.
+- **A rewrite that pushes one of those four under its minimum is rejected**, even if the total rose.
+- **One consolidated plan per round**, saved as `_review/revision_plan_<n>.json`, with blocking issues first and each
+  issue tracked as resolved, unresolved, new or reopened.
+- **The loop says why it stopped.** `script_review.md` ends with a "Rewrite loop" section; the score card has a `loop` entry.
+- **A writer failure keeps the best version** and hands it to you; before, the draft was lost and the run started over.
+- **An approved script is never rewritten automatically.** `virality.auto_revise_rounds` 1 to 0. If you turn it on,
+  the revision is labelled, counted against the per-video limit, and rejected if quality falls.
+
+### Publishing and uploads
+
+- **An upload that fails partway resumes; it never uploads the video twice.** Each step (video, thumbnail, captions)
+  is saved as it succeeds.
+- **A render must be finished and made from the current script** to be approved or uploaded (`_review/render.json`).
+- **A Short is checked before it can be uploaded**: its picture and sound must both be the planned length. A Short
+  that fails is dropped and the video goes on without it.
+- **The Short's picture now stops at the cut length.** With ffmpeg 9 it ran to the end of the source video.
+- **Sign-in starts a fresh login when the saved token is revoked**; it crashed before.
+
+### Research brief
+
+- **A brief whose claims have no URL or DOI can't be approved by accident.** `approve <id>` refuses and lists the
+  claims; `approve <id> --accept-unsourced` accepts them and records that you did.
+- **The project is a git repository.** Secrets, the database, media, models and backups are ignored.
+
+### Reliability
+
+- **One `run` at a time** (`db/run.lock`, released by the operating system even after a crash).
+- **A stage that fails 3 runs in a row is paused**, not retried on every run. `retry <id>` resumes it.
+  New `pipeline.max_stage_failures`.
+- **A status change and its event are one transaction.** Indexes on status, script versions and events. The database
+  waits up to 30 s when another command is using it.
+- **`settings.yaml` is validated at startup.**
+
+### Speed and cost
+
+- **Independent Claude calls run together** (`llm.parallel`, 3): the virality judge runs and the footage review batches.
+- **The fact check is reused** while the script, title, thumbnail text and research are unchanged.
+- **Unchanged clean shots are not reviewed again.**
+- **Footage rounds 10 to 4** (`review.max_rounds`).
+- **The estimate before the render has a 5-point margin** (`virality.pre_render_margin`); the finished video still
+  needs the full score.
+- **Shots render in parallel** (`render.workers`, 3). Measured gain is small; ffmpeg already used the cores.
+- **Every Claude call is logged** to `llm_times.jsonl` with duration, tokens, cost when reported, and errors.
+
+  Measured on video #3: the checks before the render went from about 30 minutes to about 4.
+
+### Video quality
+
+- **A Flow clip shorter than its line plays slowly across the line** (no slower than 0.45x). It froze on its last
+  frame before.
+- **Freeze detection reads ffmpeg's events in order.** A missing "freeze end" line used to shift every later pair
+  and report freezes of up to 190 s that did not exist.
+- **The channel intro is not counted as unexpected black.**
+- **A Flow clip is reviewed against the prompt it was made from** (`ai_clips/prompts.json`).
+- **Stock footage that passed review for a line stays passed** for that line.
+- **Thumbnail text always fits**: the layout rules relax in steps; before, some texts crashed the run.
+
+### Changed defaults at a glance
+
+| Setting | Before | Now |
+|---|---|---|
+| `scoring.improve_below` | 9 | 7 |
+| `scoring.max_total_rewrites` | (none) | 6 |
+| `scoring.criterion_minimums` | (none) | four criteria at 7 |
+| `virality.auto_revise_rounds` | 1 | 0 |
+| `virality.pre_render_margin` | (none) | 5 |
+| `review.max_rounds` | 10 | 4 |
+| `pipeline.max_stage_failures` | (none) | 3 |
+| `llm.parallel` | (none) | 3 |
+| `render.workers` | (none) | 3 |
+
+### Database
+
+No table or column was changed or removed. Three indexes were added with `CREATE INDEX IF NOT EXISTS`.
+To undo them: `DROP INDEX idx_videos_status; DROP INDEX idx_script_versions_video; DROP INDEX idx_events_video;`
+
+### Not changed
+
+- The publishing gate, the approval fingerprint and the eight mandatory gates.
+- The scoring rubric and its weights.
+- The research, idea, brief, title and thumbnail planning stages.

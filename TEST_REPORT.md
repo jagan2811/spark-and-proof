@@ -1,0 +1,128 @@
+# Test report
+
+Date: 2026-11-11.
+
+## Result
+
+```
+D:\Youtube\.venv\Scripts\python.exe -m pytest tests -q
+212 passed in 107 s
+```
+
+- 192 tests in `tests/test_pipeline.py` (existing; 3 updated to the new rules).
+- 20 new tests in `tests/test_architecture.py`.
+- 0 failures, 0 skipped.
+
+**No test used real credits or reached YouTube.** The suite runs with `DRY_RUN=1` and a temporary database and
+media folder. Claude is a stub (`StubLLM`), YouTube is a fake client (`FakeYouTube`), and the call log is not
+written during tests. No video was uploaded, changed or deleted by any test.
+
+## Tests added
+
+### Script improvement loop
+
+| Test | Shows that |
+|---|---|
+| `test_a_script_that_passes_is_never_rewritten` | A script at 70 with every criterion at 7 gets 0 writer calls |
+| `test_a_script_that_fails_then_passes_takes_one_round` | One failing criterion: 1 round, then approved |
+| `test_the_loop_stops_at_the_round_limit_and_asks_a_human` | Even when every rewrite is a real gain, exactly 3 rounds run, then `NEEDS_HUMAN` |
+| `test_a_rewrite_that_does_not_improve_is_rejected_and_the_best_version_kept` | No gain: rejected; the first draft survives |
+| `test_a_rewrite_that_regresses_is_rejected` | A lower score is rejected; a higher total with the hook at 4 is rejected too |
+| `test_rewrites_cannot_loop_for_ever_within_a_run_or_across_runs` | `improve` run 6 times with a limit of 5: writer calls are 3, 2, 0, 0, 0, 0 |
+| `test_every_issue_goes_to_the_writer_in_one_plan_blocking_first` | One writer request per round holds every issue; an 8 is left out; the saved plan has every field |
+| `test_a_critical_criterion_under_seven_blocks_whatever_the_total` | Hook at 6 blocks a script scoring over 70; a non-critical 5 does not |
+| `test_issues_are_tracked_as_resolved_unresolved_new_and_reopened` | The ledger, and that an issue keeps its id when lines and scores move |
+| `test_a_failed_judge_is_never_a_score_and_stops_the_loop` | A judge error gives no score, no rewrite, `NEEDS_HUMAN` |
+| `test_a_failed_writer_keeps_the_best_version_for_a_human` | A writer error keeps the draft and its score |
+| `test_every_version_is_kept_with_its_verdict` | Accepted and rejected versions are both stored with label, verdict and reason |
+
+### Configuration
+
+| Test | Shows that |
+|---|---|
+| `test_settings_are_validated_and_the_shipped_file_is_valid` | The shipped file passes; wrong types, a zero limit and a bad privacy value are named |
+
+### Pipeline safeguards
+
+| Test | Shows that |
+|---|---|
+| `test_a_failed_upload_step_resumes_without_uploading_the_video_twice` | Thumbnail fails after the video is up: the next run sends only thumbnail and captions |
+| `test_a_stage_that_keeps_failing_is_paused_until_retry` | 4 runs, limit 2: 2 attempts, 2 "paused"; a retry note resets it |
+| `test_only_one_run_at_a_time` | A second run gets no lock; the lock is free again afterwards |
+| `test_a_short_of_the_wrong_length_is_rejected` | A 557 s picture on a 52 s Short raises and deletes the file |
+| `test_a_render_that_did_not_finish_or_is_of_another_script_cannot_be_published` | Both cases block approval and upload; an old render with no record is accepted as it was |
+| `test_status_and_its_event_are_written_together` | If the event fails, the status change is rolled back |
+| `test_no_test_can_reach_youtube_or_claude` | The suite's config has no live clients |
+
+### Existing tests changed
+
+| Test | Change |
+|---|---|
+| `test_rewrites_that_regress_are_rejected` | Hook 7 to 4 with a higher total is now rejected (it was kept) |
+| `test_fixes_follow_priority_and_leave_publishable_criteria_alone` (was `..._include_8s`) | Criteria at 8 no longer get fixes |
+| `test_ai_clip_replaces_stock_for_its_line_and_holds_past_its_end` | A short clip plays slowly across its line (it held its last frame) |
+
+## The requested scenarios
+
+### Script improvement
+
+| # | Scenario | Covered by |
+|---|---|---|
+| 1 | Passes on first evaluation | new test |
+| 2 | Fails, passes after one rewrite | new test |
+| 3 | Fails after three rewrites | new test |
+| 4 | Rewrite gives no improvement | new test |
+| 5 | Rewrite causes regression | new test |
+| 6 | Judge feedback conflicts | existing `test_judge_disagreement_is_flagged_with_a_tiebreak_and_median_fix` |
+| 7 | Judge API fails | new test |
+| 8 | Writer API fails | new test |
+| 9 | Invalid judge response | existing `test_invalid_or_incomplete_judge_answers_are_failures` |
+| 10 | Empty script | existing `test_empty_scripts_and_sections_give_errors_not_exceptions` |
+| 11 | Missing sections | existing (same test) |
+| 12 | Missing factual evidence | existing: no evidence is a failure that blocks approval |
+| 13 | Resolved issues reappear | new ledger test (tracked as "reopened") |
+| 14 | Rewriting one section damages another | partly: only targeted sections are rewritten, and `compare` rejects new mandatory, factual, length and critical-criterion damage. **Not tested:** a rewrite that silently drops a fact from the section it was asked to change |
+
+### Pipeline
+
+| # | Scenario | Covered by |
+|---|---|---|
+| 1 | Successful complete run | existing `test_full_dry_run` |
+| 2 | Failure during research | **not tested directly**; the generic stage-failure path is (pause after repeats) |
+| 3 | Failure during script generation | new writer-failure test |
+| 4 | Failure during narration | **not tested** |
+| 5 | Failure during Flow generation | not applicable: Flow is a manual step; missing clips stop the run with `NEEDED.md` (existing tests) |
+| 6 | Failure during rendering | new render-record test (the stale file is blocked); the ffmpeg failure itself is not simulated |
+| 7 | Failure during QC | existing checklist and gate tests |
+| 8 | Failure during upload | new upload-resume test |
+| 9 | Recovery after interruption | partly: narration reuse, upload resume and the render record are tested; a kill in the middle of footage selection is not |
+| 10 | Duplicate job execution | new lock test |
+| 11 | Missing assets | existing (`uncovered_lines`, Flow requests) |
+| 12 | Invalid configuration | new settings test; existing rubric and niche validation tests |
+| 13 | Database failure | new transaction test |
+| 14 | DRY_RUN behaviour | existing `test_full_dry_run` and the upload-plan tests |
+
+## Checked by hand on real data (not automated)
+
+| Check | Result |
+|---|---|
+| The checks before the render on video #3 | About 30 minutes before, about 4 minutes after |
+| A full run of video #3 to `READY_FOR_REVIEW` | Passed every gate; virality 82 on the finished video |
+| Slow-play of a Flow clip (`line_023`, 0.49x) | Two 3.8 s shots, 114 frames each, no frozen frames reported by QA |
+| The fixed Short cut | 52.0 s of picture, 51.9 s of sound (was 557.5 s of picture) |
+| The live database after the changes | Opens; all 6 videos keep their status |
+
+## Not verified
+
+- **No live run has exercised the new script loop.** Its limits are proven with stubs. The first real script written
+  after this change (video #4) is the first live test.
+- **The upload-resume path has not failed for real.** It is tested with a fake YouTube client.
+- **The modules not audited in depth** (ideas, topics, analytics, title plan, licensing, brief, niche) have only
+  their existing tests.
+- **Parallel Claude calls and Pro usage limits.** Three calls at once worked on video #3; the behaviour at a usage
+  limit is the existing retry path and was not triggered.
+
+## Needs real credentials (run by you, never by the suite)
+
+- `auth-youtube` sign-in.
+- An upload with a forced failure after the video step, to see the resume on YouTube itself.

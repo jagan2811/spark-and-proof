@@ -1,0 +1,149 @@
+"""CLI: python -m ytauto <command>"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from . import approvals, pipeline
+from .config import get_config
+from .db import DB, Status
+from .llm import LLM
+from .stages import analytics, ideas
+
+
+def main() -> None:
+    # Windows consoles default to cp1252; titles and scripts can contain any Unicode (e.g. "μs").
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    p = argparse.ArgumentParser(prog="ytauto", description="Faceless tech-explainer pipeline")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("ideas", help="research outliers and propose ideas (checkpoint 1)")
+    sub.add_parser("run", help="advance every video one stage (schedule this)")
+    sub.add_parser("status", help="list videos by status")
+    show = sub.add_parser("show", help="print one video's script, scores and QA")
+    show.add_argument("id", type=int)
+    ap = sub.add_parser("approve", help="approve the current checkpoint")
+    ap.add_argument("id", type=int)
+    ap.add_argument("--title", type=int, help="title option to use (1-based), at final review")
+    ap.add_argument("--thumb", type=int, help="thumbnail option to use (1-based), at final review")
+    ap.add_argument("--accept-unsourced", action="store_true", help="approve a brief whose claims lack a URL or DOI")
+    rj = sub.add_parser("reject", help="reject a video")
+    rj.add_argument("id", type=int)
+    rj.add_argument("--note", default="")
+    im = sub.add_parser("improve", help="more section rewrites on a video's current script (never renders)")
+    im.add_argument("id", type=int)
+    im.add_argument("--rounds", type=int, default=3)
+    im.add_argument("--patience", type=int, default=2, help="rejected rewrites in a row before stopping")
+    im.add_argument("--force", action="store_true", help="go past scoring.max_total_rewrites for this video")
+    tl = sub.add_parser("title", help="lock a video's title (kept through rewrites; first title option)")
+    tl.add_argument("id", type=int)
+    tl.add_argument("title")
+    rt = sub.add_parser("retry", help="re-render a QA_FAILED video")
+    rt.add_argument("id", type=int)
+    rp = sub.add_parser("report", help="performance digest and rubric calibration")
+    rp.add_argument("--snapshot", default="7d", choices=list(analytics.SNAPSHOTS))
+    vs = sub.add_parser("virality", help="pre-publish Virality Score of a rendered video (docs/VIRALITY_CHECKLIST.md)")
+    vs.add_argument("id", type=int)
+    pf = sub.add_parser("performance", help="post-publish performance review of an uploaded video")
+    pf.add_argument("id", type=int)
+    sub.add_parser("auth-youtube", help="one-time OAuth login for upload and analytics")
+    args = p.parse_args()
+
+    cfg = get_config()
+    db = DB(cfg.db_path)
+    if cfg.dry_run:
+        print("[DRY_RUN] no paid API calls; placeholder voice and visuals; no upload")
+
+    if args.cmd == "ideas":
+        ids = ideas.propose(cfg, db, LLM(cfg))
+        for i in ids:
+            v = db.get(i)
+            t = (v["idea"] or {}).get("topic_score") or {}
+            score = f"topic {t['score']}/100" if t.get("score") is not None else "topic not scored"
+            flags = ("; " + "; ".join(t["flags"])) if t.get("flags") else ""
+            approvals.notify(v, f"Idea #{i} [{v['pillar']}] {score}{flags}\n{v['title']}\n{v['premise']}\n"
+                                f"Question: {(v['idea'] or {}).get('central_question', '')}")
+            print(f"#{i} [{v['pillar']}] {score}{flags}  {v['title']}")
+        print(f"{len(ids)} idea(s) proposed. Approve with: python -m ytauto approve <id>")
+    elif args.cmd == "run":
+        with pipeline.single_run(cfg.db_path.parent / "run.lock") as free:
+            if not free:
+                raise SystemExit("Another `ytauto run` is still working (db/run.lock is held). Nothing was started.")
+            pipeline.run_once(cfg, db, LLM(cfg))
+    elif args.cmd == "status":
+        for v in db.all():
+            score = f"{v['script_score']:.1f}" if v["script_score"] is not None else "  -  "
+            print(f"#{v['id']:<4} {v['status']:<17} {score:>5}  [{v['pillar']}] {v['title']}")
+    elif args.cmd == "show":
+        v = db.get(args.id)
+        print(json.dumps({k: v[k] for k in ("id", "status", "title", "premise", "script_score", "score_card", "script", "qa", "metadata")},
+                         indent=2, ensure_ascii=False))
+        for e in db.events(args.id):
+            print(f"{e['at']}  {e['from_status']} -> {e['to_status']}  {e['note']}")
+    elif args.cmd == "approve":
+        v = db.get(args.id)
+        if v and v["status"] == Status.READY_FOR_REVIEW and (args.title or args.thumb):
+            meta = v["metadata"]
+            for flag, key, options in ((args.title, "chosen_title", "titles"), (args.thumb, "chosen_thumbnail", "thumbnails")):
+                if flag and not 1 <= flag <= len(meta.get(options) or []):
+                    raise SystemExit(f"--{'title' if key == 'chosen_title' else 'thumb'} {flag}: choose 1-{len(meta.get(options) or [])}")
+                if flag:
+                    meta[key] = flag - 1
+            db.update(args.id, metadata=meta)
+        try:
+            print(f"#{args.id} -> {approvals.approve(db, args.id, 'cli', accept_unsourced=args.accept_unsourced)}")
+        except ValueError as e:
+            raise SystemExit(str(e))
+    elif args.cmd == "reject":
+        approvals.reject(db, args.id, args.note)
+        print(f"#{args.id} rejected")
+    elif args.cmd == "improve":
+        from .schemas import Script
+        from .stages import scorer
+        v = db.get(args.id)
+        if not v or not v.get("script"):
+            raise SystemExit(f"Video {args.id} has no script to improve")
+        if v["status"] not in (Status.SCRIPT_READY, Status.NEEDS_HUMAN, Status.BRIEF_APPROVED):
+            raise SystemExit(f"Video {args.id} is {v['status']}: improve works on scripts not yet approved")
+        score = scorer.write_and_improve(cfg, db, LLM(cfg), v, start=Script.model_validate(v["script"]),
+                                         patience=args.patience, attempts=args.rounds, force=args.force)
+        fresh = db.get(args.id)
+        print(f"#{args.id} quality {score} -> {fresh['status']} (review: {cfg.video_dir(args.id) / 'script_review.md'})")
+    elif args.cmd == "title":
+        from .stages import title_plan
+        v = db.get(args.id)
+        if not v:
+            raise SystemExit(f"No video {args.id}")
+        if problems := title_plan.title_problems(cfg, args.title):
+            raise SystemExit("Title not locked: " + "; ".join(problems))
+        db.update(args.id, idea=(v["idea"] or {}) | {"chosen_title": args.title}, title=args.title)
+        db.note(args.id, f"title locked: {args.title}")
+        print(f"#{args.id} title locked: {args.title}")
+    elif args.cmd == "retry":
+        if db.get(args.id)["status"] == Status.QA_FAILED:
+            db.set_status(args.id, Status.SCRIPT_APPROVED, "retry render")
+            print(f"#{args.id} queued for re-render on the next run")
+        else:   # a stage paused after repeated failures: any new event ends the streak
+            db.note(args.id, "retry requested")
+            print(f"#{args.id} will be tried again on the next run")
+    elif args.cmd == "report":
+        print(analytics.report(cfg, db, args.snapshot))
+    elif args.cmd == "virality":
+        from .stages import virality
+        try:
+            print(f"Wrote {virality.rescore(cfg, db, LLM(cfg), args.id)}")
+        except ValueError as e:
+            raise SystemExit(str(e))
+    elif args.cmd == "performance":
+        analytics.collect(cfg, db, LLM(cfg))
+        mature = any(k in db.metrics(args.id) for k in ("7d", "28d"))   # lessons only from a week of data or more
+        print(f"Wrote {analytics.review(cfg, db, db.get(args.id), LLM(cfg) if mature else None)}")
+    elif args.cmd == "auth-youtube":
+        from .youtube_auth import credentials
+        credentials(interactive=True)
+        print("YouTube authorised; token saved to config/token.json")
+
+
+if __name__ == "__main__":
+    main()

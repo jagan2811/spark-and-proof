@@ -1,0 +1,12 @@
+anthropic>=2.3.0
+pydantic>=2.7
+pyyaml>=6.0
+requests>=2.31
+pillow>=10.0
+python-dotenv>=1.0
+google-api-python-client>=2.130
+google-auth-oauthlib>=1.2
+pytest>=8.0
+opencv-python-headless>=4.9   # 3D motion on stills
+kokoro-onnx>=0.6.1   # free local voice; model files go in models/kokoro (see README)
+faster-whisper>=1.2.1   # speech check of final.mp4 against the script and captions (Stage 5c); model base.en downloads on first use
