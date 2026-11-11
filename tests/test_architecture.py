@@ -650,3 +650,101 @@ def test_production_renumbers_before_anything_else(env, monkeypatch):
         pipeline.produce(cfg, db, llm, db.get(vid))
     stored = [l["id"] for s in db.get(vid)["script"]["sections"] for l in s["lines"]]
     assert seen == [stored] and all(stored)                                    # ids given once, then renumbering ran first
+
+
+# ---------------------------------------------------------------- the writing upgrade
+
+def _habit_script(cfg, narrations, visuals=None):
+    from ytauto.schemas import Script, ScriptLine, ScriptSection
+    lines = [ScriptLine(narration=t, visual=(visuals or {}).get(i, f"visual {i}"), on_screen_text="") for i, t in enumerate(narrations)]
+    return Script(title="t", thumbnail_text="x", sources=[], sections=[ScriptSection(heading="A", lines=lines)])
+
+
+def _habits_found(cfg, script):
+    return {rule: msg for rule, msg in scorer._habits(scorer.scoring(cfg)["rules"], script.lines())}
+
+
+def test_stock_phrases_are_caught_and_block_approval(env):
+    cfg, _, _ = env
+    s = _habit_script(cfg, ["Imagine a world where ghosts could think.", "Let's dive into the code.", "Blinky aims at you."])
+    found = _habits_found(cfg, s)
+    assert "lines 0 \"imagine a world\"" in found["banned_phrases"] and "lines 1 \"dive into\"" in found["banned_phrases"]
+    from ytauto.config import _load_yaml
+    assert "banned_phrases" in _load_yaml("settings.yaml")["scoring"]["blocking_rules"]   # fixed before approval
+    assert _habits_found(cfg, _habit_script(cfg, ["A diving bird plunges into the sea.", "Ghosts chase."])) == {}   # no false hit
+
+
+def test_repetitive_openings_formula_transitions_and_question_spam(env):
+    cfg, _, _ = env
+    same = _habit_script(cfg, ["The ghost turns left.", "The ghost turns right.", "The ghost stops.", "Pac-Man runs."])
+    assert "Lines 0, 1, 2: 3 lines in a row start \"the ghost...\"" in _habits_found(cfg, same)["openings"]
+    twists = _habit_script(cfg, ["But here's the twist: one.", "x", "But here's the twist: two.", "y", "But here's the twist: three."])
+    assert "used 3 times" in _habits_found(cfg, twists)["transitions"]
+    asks = _habit_script(cfg, [f"Is it {n}?" for n in range(6)] + [f"It is {n}." for n in range(14)])
+    assert "6 of 20 lines are questions" in _habits_found(cfg, asks)["questions"]
+    fine = _habit_script(cfg, ["Why do they hunt?"] + [f"Fact {n}." for n in range(19)])
+    assert "questions" not in _habits_found(cfg, fine)
+
+
+def test_stacked_attribution_is_caught_on_the_real_line_the_judge_flagged(env):
+    cfg, _, _ = env
+    real = ("He also said, according to Quanta and without having confirmed it firsthand, that some formalizations "
+            "appear to prove weaker statements than the papers claim.")
+    found = _habits_found(cfg, _habit_script(cfg, [real, "Quanta reports that some formalizations prove weaker statements."]))
+    assert found["attributions"].startswith("Lines 0:")                   # the fixed version (line 1) passes
+
+
+def test_the_same_visual_everywhere_is_flagged(env):
+    cfg, _, _ = env
+    s = _habit_script(cfg, [f"Line {n}." for n in range(6)], {n: "glowing abstract data" for n in (0, 2, 3, 5)})
+    assert "4 times" in _habits_found(cfg, s)["visual_repeats"]
+
+
+def test_the_style_guide_reaches_the_writer_and_every_judge(env):
+    from ytauto import niche
+    cfg, _, _ = env
+    guide = niche.style_guide()
+    assert "Banned habits" in guide and "Attribute once" in guide
+    assert guide in st._system(cfg)                                        # writer (and section rewrites)
+    seen = []
+
+    class Judge:
+        def parse(self, *, system, prompt, schema, **k):
+            seen.append(system)
+            return _card(cfg, 7)
+    scorer.judge_once(cfg, Judge(), _good(cfg))
+    assert guide in seen[0] and "0-2 very poor" in seen[0] and "earns nothing unless it improves the story" in seen[0]
+
+
+def test_the_writer_gets_the_checked_research_and_earlier_openings(env, monkeypatch, tmp_path):
+    cfg, db, _ = env
+    db.create_video(Status.SCHEDULED, pillar="how_it_works", title="old", premise="p", idea={},
+                    script=_lines_script(cfg, ["Pump water up the Burj Khalifa and the pipe feels 57 bar.", "b", "c", "d", "e"]).model_dump())
+    vid = _video(cfg, db)
+    d = cfg.video_dir(vid)
+    from ytauto.stages import research
+    monkeypatch.setattr(research, "load_text", lambda d_: "WEB RESEARCH ... quote (found on page): \"Pinky aims four tiles ahead\"")
+    prompts = []
+
+    class Writer:
+        def parse(self, *, prompt, schema, fake, **k):
+            if schema.__name__ == "Script":
+                prompts.append(prompt)
+            return fake()
+    scorer.write_and_improve(cfg, db, Writer(), db.get(vid))
+    assert "Pinky aims four tiles ahead" in prompts[0] and "Pump water up the Burj Khalifa" in prompts[0]
+
+
+def test_hard_names_are_respelled_for_the_voice_only(env):
+    from ytauto.schemas import Pronunciation
+    cfg, _, _ = env
+    p = [Pronunciation(term="Iwatani", say="ee-wah-TAH-nee"), Pronunciation(term="LLM", say="L L M")]
+    assert st.spoken("Toru Iwatani built it; an LLM is different. IWATANI again.", p) == \
+        "Toru ee-wah-TAH-nee built it; an L L M is different. ee-wah-TAH-nee again."
+    assert st.spoken("LLMs and Iwatani's", p) == "LLMs and ee-wah-TAH-nee's"   # a longer word is left alone
+    s = _good(cfg)
+    before = st.voice_hash(s)
+    s.pronunciations = p
+    assert st.voice_hash(s) != before                                       # a new respelling means a new recording
+    s.pronunciations = []
+    assert st.voice_hash(s) == before                                       # scripts without any keep their old hash

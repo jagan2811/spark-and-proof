@@ -51,7 +51,8 @@ SCRIPT_RULES = """Script rules:
   quick lists, else "normal" (vary it; most lines are normal). `pause_after` is the silence after the line in
   seconds: 0.8-1.4 after a cliffhanger, a question to the viewer or before a reveal; 0.15-0.25 inside a quick
   run; 0.3 otherwise.
-- `thumbnail_text` is 3-5 words. `title` is under 60 characters, curious but not misleading."""
+- `thumbnail_text` is 3-5 words. `title` is under 60 characters, curious but not misleading.
+- `pronunciations`: every name, term or abbreviation the narrator could say wrongly, with a plain respelling."""
 
 
 FLOW_STYLE = ("Cinematic, photorealistic, documentary look, shallow depth of field, slow smooth camera move. "
@@ -67,6 +68,7 @@ def _system(cfg: Config) -> str:
         f"{n['tagline']}\n{niche.positioning_text(n)}\nAudience: {niche.audience_text(n)}\nTone: {niche.tone_text(n)}\n\n"
         f"{niche.storytelling_text(n)}\n\n{niche.evidence_text(n)}\n\n{niche.editorial_text(n)}\n\n"
         f"Packaging: {niche.packaging_text(n)}\n\n{SCRIPT_RULES}"
+        + (f"\n\n{guide}" if (guide := niche.style_guide()) else "")
     )
 
 
@@ -125,9 +127,11 @@ def _target_words(cfg: Config) -> int:
     return niche.word_targets(cfg)["target"]
 
 
-def write(cfg: Config, llm: LLM, video: dict, brief: Brief | None = None, lessons: str = "") -> Script:
+def write(cfg: Config, llm: LLM, video: dict, brief: Brief | None = None, lessons: str = "", research: str = "",
+          earlier: list[str] = ()) -> Script:
     """The full script. With an approved brief, it follows the chosen concept, hook and outline and uses only the
-    brief's claims; `lessons` are real results of earlier videos."""
+    brief's claims; `research` is the video's checked web research (wording and detail for those claims);
+    `lessons` are real results of earlier videos; `earlier` are earlier videos' opening lines, not to be echoed."""
     idea = video["idea"] or {}
     w = niche.word_targets(cfg)
     prompt = (
@@ -140,7 +144,12 @@ def write(cfg: Config, llm: LLM, video: dict, brief: Brief | None = None, lesson
         f"Working title: {video['title']}\nPremise: {video['premise']}\n"
         f"Why it should perform: {idea.get('why_it_will_perform', '')}\n"
         f"Research signals it is based on:\n{json.dumps(idea.get('signals', []), indent=1)}"
-        + (_brief_text(brief) if brief else "") + (f"\n\n{lessons}" if lessons else "")
+        + (_brief_text(brief) if brief else "")
+        + (f"\n\nThe checked research behind those claims (exact wording, numbers and context; quotes marked NOT found on "
+           f"their page are unverified):\n{research[:12000]}" if research else "")
+        + ("\n\nOpenings of earlier videos on this channel. Don't reuse their shape, rhythm or trick:\n"
+           + "\n".join(f"- {o}" for o in earlier) if earlier else "")
+        + (f"\n\n{lessons}" if lessons else "")
         + (f"\n\nThe title is chosen: \"{locked}\". Use it exactly, and make sure the script delivers what it promises."
            if (locked := locked_title(video)) else "")
     )
@@ -306,9 +315,21 @@ def flow_requests(cfg: Config, llm: LLM, script: Script, lines: list[int], out: 
     store.write_text(json.dumps(known, indent=1, ensure_ascii=False), encoding="utf-8")
 
 
+def spoken(text: str, pronunciations) -> str:
+    """The narration as the voice should say it: each listed term replaced by its respelling (whole words, any case)."""
+    for p in pronunciations or []:
+        if p.term.strip() and p.say.strip():
+            text = re.sub(rf"(?<![\w-]){re.escape(p.term.strip())}(?![\w-])", p.say.strip(), text, flags=re.I)
+    return text
+
+
 def voice_hash(script: Script) -> str:
-    """What the voiceover depends on (words and delivery): a change of visual notes doesn't need a new recording."""
-    spoken = json.dumps([[l.narration, l.pace, l.pause_after] for l in script.lines()])
+    """What the voiceover depends on (words, delivery, pronunciations): a change of visual notes doesn't need a new
+    recording."""
+    rows = [[l.narration, l.pace, l.pause_after] for l in script.lines()]
+    if script.pronunciations:   # only when there are any, so scripts recorded before this keep their hash
+        rows.append([[p.term, p.say] for p in script.pronunciations])
+    spoken = json.dumps(rows)
     return hashlib.sha256(spoken.encode()).hexdigest()[:16]
 
 

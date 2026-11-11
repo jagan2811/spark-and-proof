@@ -672,8 +672,10 @@ def test_curiosity_audit_gates_the_script(env, monkeypatch, passes_after, status
 
 def _script(lines_by_section, sources=3):
     from ytauto.schemas import Script, ScriptLine, ScriptSection
+    import itertools
+    n = itertools.count()   # each line its own visual note, as in a real script (the same note everywhere is flagged)
     return Script(title="A title", thumbnail_text="Three short words", sources=[f"Test Journal, \"Study {i}\", https://doi.org/10.5555/test.{i}" for i in range(sources)],
-                  sections=[ScriptSection(heading=h, lines=[ScriptLine(narration=t, visual="a clear visual note", on_screen_text=lab)
+                  sections=[ScriptSection(heading=h, lines=[ScriptLine(narration=t, visual=f"a clear visual note {next(n)}", on_screen_text=lab)
                                                             for t, lab in rows]) for h, rows in lines_by_section])
 
 

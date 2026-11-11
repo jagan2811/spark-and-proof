@@ -30,7 +30,7 @@ scoring:
   tiebreak: true           # one extra judge run when any criterion is disputed
   packaging_min: 6         # average title or thumbnail score under this gets a fix
   dramatize: false         # optional whole-script storytelling pass after the targeted rewrites
-  blocking_rules: [length] # editorial rules that also stop approval (mandatory rules always do)
+  blocking_rules: [length, banned_phrases] # editorial rules that also stop approval (mandatory rules always do)
   rules:                   # editorial rules: shown and fixed in rewrites, but they don't block unless listed above
     length_range: [0.75, 1.2]   # narration words as a share of target_minutes x words_per_minute
     first_line_words: 20

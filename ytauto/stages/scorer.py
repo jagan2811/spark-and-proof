@@ -33,6 +33,7 @@ from ..schemas import (CLAIM_STATUSES, Brief, ClaimVerification, CriterionScore,
                        VerifiedClaim)
 from . import analytics
 from . import brief as brief_stage
+from . import research
 from . import script as script_stage
 
 T = TypeVar("T")
@@ -48,7 +49,19 @@ GENERATED, EVALUATED, REVISION_REQUIRED, REWRITTEN, REEVALUATED, APPROVED, NEEDS
 REWRITE_LABELS = ("rewrite", "polish", "dramatize", "virality revision")   # version labels that count as a rewrite
 RULE_DEFAULTS = {"length_range": [0.75, 1.2], "first_line_words": 20, "max_line_words": 45, "visual_words": [2, 12],
                  "label_words": 6, "min_sections": 4, "repeat_similarity": 0.85, "min_sources": 3,
-                 "title_max_chars": 60, "thumbnail_max_words": 5, "segment_seconds": [15, 30]}
+                 "title_max_chars": 60, "thumbnail_max_words": 5, "segment_seconds": [15, 30],
+                 # Writing habits (config/style_guide.md, "Banned habits"), checked in code so judges can't drift on them.
+                 "banned_phrases": ["imagine a world", "in today's world", "delve", "dive into", "dive deep", "buckle up",
+                                    "game-changer", "game changer", "mind-blowing", "mind blowing", "unlock the secrets",
+                                    "tapestry", "a testament to", "in conclusion", "stay tuned", "without further ado",
+                                    "the answer may surprise you", "you won't believe", "let's explore", "let's dive"],
+                 "formula_transitions": ["here's the twist", "but here's the thing", "this is where it gets interesting",
+                                         "and this is where", "but that's not all", "but wait"],
+                 "max_formula_uses": 2,          # each formula transition at most this many times
+                 "max_same_opening": 3,          # lines in a row that start with the same two words
+                 "max_question_share": 0.2,      # share of lines that are questions
+                 "max_visual_reuse": 3,          # the same visual note on more lines than this
+                 "max_attributions": 2}          # attribution phrases in one line ("according to", "said", ...)
 FORMAT_DEFAULTS = {"words_per_minute": 145, "target_minutes": 12, "hook_max_words": 45,
                    "first_heading": "The Spark", "last_heading": "The Proof"}
 # Delivery speed per pace mark, as voice.PACE_SPEED (copied: importing voice would load the TTS stack).
@@ -114,6 +127,55 @@ def _repeats(lines: list, similar: float) -> list[int]:
         if len(text.split()) >= 6 and any(difflib.SequenceMatcher(None, text, t).ratio() >= similar for t in seen):
             out.append(i)
         seen.append(text)
+    return out
+
+
+ATTRIBUTION = re.compile(r"\baccording to\b|\b(?:said|says|told|wrote|writes|reported|reports|argued|warned|noted|added)\b|"
+                         r"\bwithout (?:having )?(?:confirm|verif)\w*|\bfirsthand\b|\bin (?:his|her|their) words\b")
+
+
+def _habits(r: dict, lines: list) -> list[tuple[str, str]]:
+    """The style guide's banned habits, as (rule, message) naming lines: stock AI phrases, formula transitions used
+    again and again, runs of lines opening the same way, too many questions, the same visual note everywhere. Plain
+    text checks, so they never waver between rounds the way a judge can."""
+    out = []
+    low = [(l.narration or "").lower() for l in lines]
+    hits = [f"lines {_lines_text(at)} \"{phrase}\"" for phrase in r["banned_phrases"]
+            if (at := [i for i, t in enumerate(low) if re.search(rf"(?<![a-z]){re.escape(phrase.lower())}", t)])]
+    if hits:
+        out.append(("banned_phrases", f"Stock phrases the style guide bans: {'; '.join(hits)}. Say each plainly."))
+    for phrase in r["formula_transitions"]:
+        at = [i for i, t in enumerate(low) if phrase in t]
+        if len(at) > r["max_formula_uses"]:
+            out.append(("transitions", f"Lines {_lines_text(at)}: \"{phrase}\" is used {len(at)} times; make each "
+                                       "transition come from the story instead."))
+    run, start = 1, 0
+    openings = [" ".join(re.findall(r"[a-z']+", t)[:2]) for t in low]
+    for i in range(1, len(openings) + 1):
+        if i < len(openings) and openings[i] and openings[i] == openings[i - 1]:
+            run += 1
+            continue
+        if run >= r["max_same_opening"]:
+            out.append(("openings", f"Lines {_lines_text(list(range(start, start + run)))}: {run} lines in a row start "
+                                    f"\"{openings[start]}...\"; vary how sentences begin."))
+        run, start = 1, i
+    questions = [i for i, l in enumerate(lines) if (l.narration or "").rstrip().rstrip('"\'').endswith("?")]
+    if lines and len(questions) > max(3, r["max_question_share"] * len(lines)):
+        out.append(("questions", f"{len(questions)} of {len(lines)} lines are questions (lines {_lines_text(questions[:12])}"
+                                 f"{'...' if len(questions) > 12 else ''}); keep the ones that sharpen the mystery and "
+                                 "turn the rest into statements."))
+    stacked = [i for i, t in enumerate(low) if len(ATTRIBUTION.findall(t)) > r["max_attributions"]]
+    if stacked:
+        out.append(("attributions", f"Lines {_lines_text(stacked)}: the sourcing is stacked in one sentence; attribute "
+                                    "once at the start and move the rest on screen or to the description."))
+    visuals: dict[str, list[int]] = {}
+    for i, l in enumerate(lines):
+        if (v := " ".join((l.visual or "").lower().split())):
+            visuals.setdefault(v, []).append(i)
+    for v, at in visuals.items():
+        if len(at) > r["max_visual_reuse"]:
+            out.append(("visual_repeats", f"Lines {_lines_text(at)}: the same visual note \"{v}\" {len(at)} times; give "
+                                          "each line something specific to show."))
     return out
 
 
@@ -186,6 +248,8 @@ def check_structure(cfg: Config, script: Script) -> list[tuple[str, str, str]]:
         editorial("first_line", "Line 0 runs past the first 5-10 seconds; open with a shorter, sharper line.")
     if sections and len(sections) < r["min_sections"]:
         editorial("sections", f"Use at least {r['min_sections']} sections.")
+    for rule, msg in _habits(r, lines):
+        editorial(rule, msg)
     vw = r["visual_words"]
     for rule, idx, msg in (
         ("line_length", [i for i, l in enumerate(lines) if _words(l.narration) > r["max_line_words"]],
@@ -307,11 +371,14 @@ def judge_once(cfg: Config, llm: LLM, script: Script) -> ScoreCard:
     """One independent judge run. Every run gets the same instructions, so runs can be compared."""
     rubric = "\n".join(f"- {k}: {v['guide']}" for k, v in llm_criteria(cfg).items())
     system = ("You are a strict YouTube retention editor. You did not write this script. Score each criterion 0-10: "
-              "0-3 broken, 4-5 weak, 6 passable, 7 publishable, 8 strong, 9 excellent (rare), 10 exceptional. Score the "
-              "script, not the topic: a popular subject earns nothing by itself and a new subject loses nothing. For "
+              "0-2 very poor, 3-4 weak, 5-6 average, 7 publishable, 8 strong, 9 excellent (rare), 10 exceptional. Score "
+              "the script, not the topic: a popular subject earns nothing by itself and a new subject loses nothing. For "
               "each criterion quote the weakest line verbatim, give one specific fix (what to write instead, not 'make "
               "it better'), and in `reason` give the evidence in one sentence naming line numbers. Don't give 9 or more "
-              "without saying what earns it.")
+              "without saying what earns it. Dramatic wording earns nothing unless it improves the story; an accurate "
+              "script loses nothing because its subject has no twist. Judge against the channel's style guide, not "
+              "your own taste: a different way you would have written it is not a weakness."
+              + (f"\n\n{guide}" if (guide := niche.style_guide()) else ""))
     prompt = (f"Channel: {cfg.niche['channel_name']}. {niche.positioning_text(cfg.niche)}\nChannel audience: "
               f"{niche.audience_text(cfg.niche)}\n\nCriteria (score every one, use these exact names):\n"
               f"{rubric}\n\nTitle: {script.title}\nThumbnail text: {script.thumbnail_text}\n\nScript (line number, "
@@ -821,6 +888,20 @@ def _summary(state: dict) -> dict:
             "lines": len(state["script"].lines())}
 
 
+def earlier_openings(db: DB, video_id: int, n: int = 6) -> list[str]:
+    """The first lines of the channel's most recent other scripts, so a new one doesn't echo them."""
+    out = []
+    for v in reversed(db.all()):
+        if v["id"] == video_id or not v.get("script"):
+            continue
+        first = next((l.get("narration", "") for s in v["script"].get("sections", []) for l in s.get("lines", [])), "")
+        if first.strip():
+            out.append(first.strip()[:200])
+        if len(out) >= n:
+            break
+    return out
+
+
 def write_and_improve(cfg: Config, db: DB, llm: LLM, video: dict, start: Script | None = None,
                       patience: int | None = None, attempts: int | None = None, force: bool = False) -> float:
     """The bounded script improvement loop.
@@ -846,7 +927,8 @@ def write_and_improve(cfg: Config, db: DB, llm: LLM, video: dict, start: Script 
     cache: dict = {}
     levels = [c.evidence_level for c in plan.claims] if plan else []
     draft = script_stage.lock_title(video, start) if start is not None else \
-        script_stage.write(cfg, llm, video, plan, analytics.lessons_for_writer(cfg, db))
+        script_stage.write(cfg, llm, video, plan, analytics.lessons_for_writer(cfg, db), research.load_text(d),
+                           earlier_openings(db, video["id"]))
     log.event(d, "script_state", state=GENERATED, continued=start is not None)
     state = assess(cfg, llm, draft, video, evidence, cache, levels)
     log.event(d, "script_state", state=EVALUATED, score=state["score"])

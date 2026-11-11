@@ -30,7 +30,7 @@ ideas ──► IDEA_PROPOSED ──you──► IDEA_APPROVED ──► researc
 | Idea research and selection | `stages/ideas.py`, `stages/topics.py` | proposals with a topic score (never part of script quality) |
 | Web research | `stages/research.py` | sources found with web search, each quote checked against its page |
 | Research brief | `stages/brief.py` | claims with sources and evidence levels, story concepts, hooks, outline |
-| Script writing | `stages/script.py` | first draft, section rewrites, visual notes, Flow prompts |
+| Script writing | `stages/script.py`, `config/style_guide.md` | first draft, section rewrites, visual notes, Flow prompts, pronunciations; one style guide for writer and judges |
 | Script scoring, fact check, revision | `stages/scorer.py` | the judges, the fact check, the curiosity audit, the bounded rewrite loop |
 | Titles and thumbnails | `stages/title_plan.py`, `stages/thumbnail_plan.py`, `stages/metadata.py` | scored candidates, A/B pairs, the thumbnail files |
 | Narration | `stages/voice.py` | one synthesis per line (Kokoro), measured timings |

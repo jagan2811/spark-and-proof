@@ -10,6 +10,7 @@ import requests
 
 from ..config import ROOT, Config, env
 from ..media_tools import duration, ffmpeg
+from .script import spoken
 from ..schemas import Script, ScriptLine
 from . import intro
 
@@ -33,7 +34,7 @@ def synthesize(cfg: Config, script: Script, out_dir: Path) -> dict:
         if provider == "elevenlabs":
             section_words = _elevenlabs(cfg, text, part)
         elif provider == "kokoro":
-            section_words = _kokoro(cfg, section.lines, part)
+            section_words = _kokoro(cfg, section.lines, part, script.pronunciations)
         else:
             section_words = _dummy(cfg, text, part)
         part_len = duration(part)
@@ -128,7 +129,7 @@ def _spread_words(text: str, start: float, end: float) -> list[dict]:
     return words
 
 
-def _kokoro(cfg: Config, lines: list[ScriptLine], out: Path) -> list[dict]:
+def _kokoro(cfg: Config, lines: list[ScriptLine], out: Path, pronunciations=()) -> list[dict]:
     """Local, free TTS. One synthesis per script line, so line boundaries are exact and each line gets its own
     pace and the pause the script asks for; word timings inside a line are spread proportionally."""
     import numpy as np
@@ -139,7 +140,8 @@ def _kokoro(cfg: Config, lines: list[ScriptLine], out: Path) -> list[dict]:
     sr = 24000
     for i, line in enumerate(lines):
         speed = v.get("kokoro_speed", 1.0) * PACE_SPEED.get(line.pace, 1.0)
-        audio, sr = model.create(line.narration, voice=v["kokoro_voice"], speed=speed, lang="en-us")
+        # The voice says the respelling of hard names; captions and timings keep the written words.
+        audio, sr = model.create(spoken(line.narration, pronunciations), voice=v["kokoro_voice"], speed=speed, lang="en-us")
         dur = len(audio) / sr
         words += _spread_words(line.narration, t, t + dur)
         chunks.append(audio)

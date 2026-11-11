@@ -291,6 +291,13 @@ def positioning_text(n: dict) -> str:
             f"Proof: {p.get('proof', '')}" + (" Principles: " + " ".join(p["principles"]) if p.get("principles") else ""))
 
 
+def style_guide() -> str:
+    """config/style_guide.md: the channel's writing style, read by the writer and by every script judge."""
+    from .config import CONFIG_DIR
+    f = CONFIG_DIR / "style_guide.md"
+    return f.read_text(encoding="utf-8").strip() if f.exists() else ""
+
+
 def storytelling_text(n: dict) -> str:
     s = n.get("storytelling") or {}
     beats = "\n".join(f"- {b['id']}: {b.get('does', '')}" for b in s.get("framework", []))

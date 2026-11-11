@@ -51,6 +51,11 @@ class ScriptLine(BaseModel):
     pause_after: float = 0.3   # seconds of silence after the line: a beat before a reveal, after a question
 
 
+class Pronunciation(BaseModel):
+    term: str        # as written in the narration ("Iwatani")
+    say: str         # how the narrator should say it ("ee-wah-TAH-nee")
+
+
 class ScriptSection(BaseModel):
     heading: str
     lines: list[ScriptLine]
@@ -61,6 +66,7 @@ class Script(BaseModel):
     thumbnail_text: str
     sections: list[ScriptSection]   # sections[0] is the hook
     sources: list[str]
+    pronunciations: list[Pronunciation] = []   # hard names for the narrator; narration keeps the real spelling
 
     def narration(self) -> str:
         return " ".join(line.narration for s in self.sections for line in s.lines)

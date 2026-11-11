@@ -35,6 +35,15 @@ A backup of the code, config and database from before these changes is in `backu
   claims; `approve <id> --accept-unsourced` accepts them and records that you did.
 - **The project is a git repository.** Secrets, the database, media, models and backups are ignored.
 
+### Writing upgrade (see docs/WRITING_UPGRADE.md)
+
+- **`config/style_guide.md`**: one style guide, read by the writer, every rewrite and every judge.
+- **Writing habits checked in code**: stock AI phrases (blocking), formula transitions, runs of identical sentence
+  openings, too many questions, the same visual note everywhere, stacked attributions.
+- **The writer gets the checked web research and the last six videos' openings.**
+- **Pronunciations**: hard names are respelled for the narrator only; captions keep the real spelling.
+- **The judge** uses the channel's scoring anchors and judges against the style guide, not its own taste.
+
 ### Stable line ids
 
 - **Every script line has a permanent id** that survives rewrites (matched by narration) and is never set by the model.

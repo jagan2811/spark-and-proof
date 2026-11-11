@@ -91,6 +91,12 @@ The file is checked at startup; a wrong type or a value outside its range stops 
 | `llm.parallel` | 3 | Independent Claude calls at once. Lower it if you hit usage limits |
 | `render.workers` | 3 | Shots rendered at once |
 
+## The channel's writing style
+
+`config/style_guide.md` is the one place the writing style lives. The writer, every rewrite and every judge read it,
+so editing it changes how scripts are written and judged. The habits it bans are also checked in code; their limits
+are in `scoring.rules` (`banned_phrases`, `max_question_share`, `max_same_opening`, `max_attributions`, ...).
+
 ## Files worth knowing in `media/<id>/`
 
 | File | What it is |
