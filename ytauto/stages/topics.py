@@ -31,7 +31,7 @@ def problems(cfg: Config, ev: TopicEvaluation) -> list[str]:
         [f"{s.criterion} scored {s.score}" for s in ev.scores if not 0 <= s.score <= 10]
 
 
-def verdict(cfg: Config, ev: TopicEvaluation, idea: IdeaProposal, gap: float = 0.0) -> dict:
+def verdict(cfg: Config, ev: TopicEvaluation, idea: IdeaProposal, gap: float = 0.0, channels: int | None = None) -> dict:
     """The stored topic score: total, each criterion with reason and evidence, and whether it is recommended. Weak
     or missing research blocks the recommendation; an under-represented pillar earns a small, capped bonus for
     ordering only."""
@@ -45,6 +45,9 @@ def verdict(cfg: Config, ev: TopicEvaluation, idea: IdeaProposal, gap: float = 0
         flags.append("needs_research: no research signal or source given")
     if not idea.central_question.strip():
         flags.append("no central question")
+    need = t.get("min_signal_channels", 2)
+    if channels is not None and channels < need:   # one viral video is luck; several channels is demand
+        flags.append(f"thin_demand: only {channels} channel(s) show demand for it (needs {need} independent channels)")
     score = total(cfg, ev)
     bonus = round(min(t["balance_bonus"], max(0.0, gap) / 0.2 * t["balance_bonus"]), 1) if not flags else 0.0   # full bonus at 20 points under
     return {"score": score, "rank_score": round(score + bonus, 1), "balance_bonus": bonus, "recommended": not flags,

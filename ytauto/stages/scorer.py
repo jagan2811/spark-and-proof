@@ -54,7 +54,10 @@ RULE_DEFAULTS = {"length_range": [0.75, 1.2], "first_line_words": 20, "max_line_
                  "banned_phrases": ["imagine a world", "in today's world", "delve", "dive into", "dive deep", "buckle up",
                                     "game-changer", "game changer", "mind-blowing", "mind blowing", "unlock the secrets",
                                     "tapestry", "a testament to", "in conclusion", "stay tuned", "without further ado",
-                                    "the answer may surprise you", "you won't believe", "let's explore", "let's dive"],
+                                    "the answer may surprise you", "you won't believe", "let's explore", "let's dive",
+                                    # roadmap lines: retention fell at exactly these lines in videos #1 and #2
+                                    "by the end, you'll", "by the end you'll", "by the end of this video",
+                                    "in this video, we'll", "in this video we'll"],
                  "formula_transitions": ["here's the twist", "but here's the thing", "this is where it gets interesting",
                                          "and this is where", "but that's not all", "but wait"],
                  "max_formula_uses": 2,          # each formula transition at most this many times

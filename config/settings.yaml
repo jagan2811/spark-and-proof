@@ -49,6 +49,7 @@ ideas:
   outlier_ratio: 1.0       # a video's views / its channel's subscribers (healthy channels sit at 0.2-0.4)
   max_searches: 10         # each search.list call costs 100 of the 10,000 daily quota units
   proposals_per_run: 5
+  min_signal_seconds: 180  # shorter videos (Shorts) don't count as demand for a long documentary
 
 voice:
   provider: kokoro         # kokoro (free, local) | elevenlabs (paid) | dummy (dummy is forced in DRY_RUN)

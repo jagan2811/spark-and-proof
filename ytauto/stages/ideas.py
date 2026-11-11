@@ -4,6 +4,7 @@ from __future__ import annotations
 import difflib
 import itertools
 import json
+import re
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -70,9 +71,13 @@ def find_outliers(cfg: Config) -> list[dict]:
             subs[c["id"]] = int(c["statistics"].get("subscriberCount", 0) or 0)
 
     signals = []
+    now = datetime.now(timezone.utc)
     for v in videos:
         if v["snippet"]["channelId"] not in subs:
             continue
+        seconds = iso_seconds(v["contentDetails"].get("duration", ""))
+        if seconds <= s.get("min_signal_seconds", 180):
+            continue   # a Short: its views say nothing about demand for a long documentary
         views = int(v["statistics"].get("viewCount", 0))
         channel_subs = subs[v["snippet"]["channelId"]]
         ratio = views / max(channel_subs, 1000)
@@ -86,11 +91,22 @@ def find_outliers(cfg: Config) -> list[dict]:
                 "subscribers": channel_subs,
                 "ratio": round(ratio, 2),
                 "published": v["snippet"]["publishedAt"][:10],
+                "age_days": (age := max(1, (now - datetime.fromisoformat(v["snippet"]["publishedAt"].replace("Z", "+00:00"))).days)),
+                "views_per_day": round(views / age),
                 "duration": v["contentDetails"]["duration"],
                 "pillar": pillar or niche.classify(cfg.niche, v["snippet"]["title"]) or "",
                 "signal_type": kind,
             })
     return sorted(signals, key=lambda x: x["ratio"], reverse=True)
+
+
+def iso_seconds(duration: str) -> int:
+    """Seconds in a YouTube ISO 8601 duration ("PT15M8S" -> 908); 0 if it can't be read."""
+    m = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", duration or "")
+    if not m:
+        return 0
+    d, h, mi, se = (int(x or 0) for x in m.groups())
+    return ((d * 24 + h) * 60 + mi) * 60 + se
 
 
 def primary_pillar(cfg: Config, idea: IdeaProposal) -> tuple[str | None, str]:
@@ -155,7 +171,8 @@ def propose(cfg: Config, db: DB, llm: LLM) -> list[int]:
     for (idea, note), ev in zip(kept, evaluations):
         row = mix["pillars"][idea.pillar]
         gap = row["gap"] if row["status"] == "under" else 0.0
-        score = topics.verdict(cfg, ev, idea, gap) if ev else {
+        channels = len({s["channel"] for s in signals if s["video_id"] in idea.signal_video_ids})
+        score = topics.verdict(cfg, ev, idea, gap, channels) if ev else {
             "score": None, "rank_score": -1, "recommended": False, "flags": ["topic score unavailable: the evaluation failed"]}
         scored.append((idea, note, score))
     ratio_by_id = {s["video_id"]: s["ratio"] for s in signals}

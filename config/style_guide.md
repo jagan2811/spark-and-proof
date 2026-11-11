@@ -21,6 +21,8 @@ Never a lecturer, a press release, a research paper or an AI assistant.
 - First sentence: the most surprising true thing about the subject, a contradiction, or a question the video answers.
 - No greeting, no channel introduction, no "today we'll look at", no definition, no "imagine a world where".
 - Hold back the answer. Promise a discovery the video really delivers.
+- No roadmap ("by the end, you'll know..."). Both published videos that had one lost viewers right at that line; a
+  question the viewer wants answered keeps them, an agenda doesn't.
 - Don't reuse the shape of an earlier video's opening (the earlier openings are listed when you write).
 
 ## Sentences

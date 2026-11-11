@@ -994,3 +994,103 @@ def test_drift_words_match_whole_words_only(env):
     real = "A chalk diagram: horizontal and vertical axes of the complex plane, a dashed critical line."   # live run, line 51
     assert visual_plan.drift(real, s, 3, None, words) == []
     assert {"climber", "summit", "sunrise", "celebrating"} <= set(visual_plan.drift("Climbers celebrating on a summit at sunrise.", s, 3, None, words))
+
+
+# ---------------------------------------------------------------- growth: demand signals, diagnosis, missing data
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+
+class FakeAnalytics:
+    """YouTube Analytics stub: `answers` maps a metrics string to a response, or to an exception to raise."""
+
+    def __init__(self, answers):
+        self.answers = answers
+
+    def reports(self):
+        outer = self
+
+        class Q:
+            def query(self, **k):
+                a = outer.answers.get(k["metrics"] + "|" + (k.get("dimensions") or ""), {"rows": []})
+
+                class R:
+                    def execute(self):
+                        if isinstance(a, Exception):
+                            raise a
+                        return a
+                return R()
+        return Q()
+
+
+def test_missing_analytics_are_unknown_not_zero():
+    from ytauto.stages import analytics
+    api = FakeAnalytics({analytics.METRICS + "|": {"columnHeaders": [{"name": n} for n in analytics.METRICS.split(",")], "rows": []},
+                         analytics.IMPRESSIONS + "|": RuntimeError("HttpError 400")})
+    m = analytics.fetch(api, "yt1", datetime(2026, 11, 1, tzinfo=timezone.utc), datetime(2026, 11, 2, tzinfo=timezone.utc))
+    assert m["views"] is None and m["averageViewPercentage"] is None and not m["analytics_ready"]   # not 0
+    assert m.get("videoThumbnailImpressions") is None and "unavailable from the API" in m["impressions_source"]
+
+
+def test_the_diagnosis_uses_evidence_and_refuses_to_conclude_on_tiny_samples():
+    from ytauto.stages import analytics
+    now = datetime(2026, 11, 11, 18, tzinfo=timezone.utc)
+    v = {"id": 1, "publish_at": "2026-11-01T15:00:13Z"}
+    real = {"views": 152, "averageViewPercentage": 26, "traffic_sources": {"SUBSCRIBER": 76, "RELATED_VIDEO": 50, "YT_SEARCH": 6},
+            "relative_retention": [[0.1, 0.35], [0.5, 0.08]]}                 # video #1's real numbers
+    dx = analytics.diagnose(v, real, None, now)
+    assert dx["stages"] == ["A. distribution", "C. opening", "D. storytelling"]
+    assert any("better than only 8%" in e for e in dx["evidence"]) and any("YouTube search 5%" in e for e in dx["evidence"])
+    assert any("impressions and CTR: not available" in u for u in dx["unknown"]) and dx["confidence"] == "low"
+    small = analytics.diagnose(v, real | {"views": 40}, None, now)
+    assert any("only 40 views" in u for u in small["unknown"])               # named as noise, not concluded on
+    young = analytics.diagnose({"id": 3, "publish_at": "2026-11-11T10:00:00Z"}, real, None, now)
+    assert young["stages"] == [] and "still testing" in young["unknown"][0]   # too early to judge
+    few = analytics.diagnose(v, real, {"impressions": 400, "ctr": 2.0}, now)
+    assert any("only 400 impressions" in e and "too small a sample" in e for e in few["evidence"])   # CTR not judged on 400
+
+
+def test_a_studio_number_is_used_for_ctr_and_never_zero(env):
+    from ytauto.stages import analytics
+    cfg, db, _ = env
+    vid = db.create_video(Status.SCHEDULED, pillar="p", title="t", premise="p", idea={})
+    db.update(vid, youtube_id="yt1", publish_at="2026-11-01T15:00:00Z",
+              metadata={"studio": {"impressions": 5000, "ctr": 3.2, "recorded_at": "x"}})
+    dx = analytics.diagnose(db.get(vid), {"views": 160, "traffic_sources": {}}, db.get(vid)["metadata"]["studio"],
+                            datetime(2026, 11, 11, tzinfo=timezone.utc))
+    assert "5,000 impressions at 3.2% CTR" in dx["evidence"] and dx["confidence"] == "medium"
+
+
+def test_shorts_are_not_demand_for_a_documentary_and_one_channel_is_not_enough(env, monkeypatch):
+    from ytauto.schemas import IdeaProposal, TopicCriterion, TopicEvaluation
+    from ytauto.stages import ideas, topics
+    cfg, _, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    monkeypatch.setenv("YOUTUBE_API_KEY", "test-key")
+    monkeypatch.setattr(ideas, "search_plan", lambda cfg: [("ai_and_future", "pillar", "q")])
+    vid = lambda i, ch, dur: {"id": i, "snippet": {"channelId": ch, "title": i, "channelTitle": ch, "publishedAt": "2026-11-01T00:00:00Z"},
+                              "statistics": {"viewCount": "4570000"}, "contentDetails": {"duration": dur}}
+    answers = {"search": {"items": [{"id": {"videoId": "short"}}, {"id": {"videoId": "long"}}]},
+               "videos": {"items": [vid("short", "kagenami", "PT50S"), vid("long", "other", "PT14M2S")]},
+               "channels": {"items": [{"id": "kagenami", "statistics": {"subscriberCount": "3000"}},
+                                      {"id": "other", "statistics": {"subscriberCount": "3000"}}]}}
+    monkeypatch.setattr(ideas, "_get", lambda path, **p: answers[path])
+    found = ideas.find_outliers(live)
+    assert [s["video_id"] for s in found] == ["long"]                         # the 50-second Short is not demand
+    assert found[0]["age_days"] >= 1 and found[0]["views_per_day"] > 0
+    idea = IdeaProposal(pillar="ai_and_future", working_title="t", premise="p", why_it_will_perform="w", thumbnail_concept="c",
+                        signal_video_ids=["long"], central_question="q?", storytelling_opportunity="s", discovery_signal="curiosity")
+    ev = TopicEvaluation(idea=0, research_found="papers", scores=[TopicCriterion(criterion=k, score=8, reason="r", evidence="e")
+                                                                  for k in topics.criteria(cfg)])
+    one = topics.verdict(cfg, ev, idea, 0, channels=1)
+    assert not one["recommended"] and "thin_demand" in one["flags"][0]
+    assert topics.verdict(cfg, ev, idea, 0, channels=2)["recommended"]
+
+
+def test_the_roadmap_line_is_banned_and_no_longer_asked_for(env):
+    from ytauto import niche
+    cfg, _, _ = env
+    real = "By the end, you'll know who showed up, how fast, and why the deep is never really empty."   # video #2, 0:23 drop
+    assert "by the end, you'll" in _habits_found(cfg, _habit_script(cfg, [real]))["banned_phrases"]
+    assert "by the end" not in niche.storytelling_text(cfg.niche).lower().replace("know by the end", "")
+    assert "never announce what the viewer will know by the end" in niche.storytelling_text(cfg.niche)

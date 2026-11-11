@@ -35,6 +35,19 @@ A backup of the code, config and database from before these changes is in `backu
   claims; `approve <id> --accept-unsourced` accepts them and records that you did.
 - **The project is a git repository.** Secrets, the database, media, models and backups are ignored.
 
+### Growth audit (see docs/GROWTH_AUDIT.md)
+
+- **Diagnosis from real analytics**: retention is in the bottom 10% of similar-length videos by the midpoint on both
+  videos with data; search brings 2-4% of views; impressions and CTR are not available from the API.
+- **The roadmap line is gone**: the story framework no longer asks for "what the viewer will understand by the end",
+  and such lines are a blocking banned phrase. Both published examples sit in measured drops.
+- **Topic demand**: Shorts no longer count as demand for a documentary; each signal has age and views per day; an
+  idea backed by fewer than 2 channels is not recommended.
+- **Analytics**: missing numbers are stored as unknown, not zero; traffic sources and relative retention are collected;
+  `diagnose` names the funnel stage with sample-size limits; `studio` records Studio's impressions and CTR; real
+  publish times are read from YouTube.
+- Guides: docs/GROWTH_AUDIT.md, ANALYTICS_FEEDBACK.md, TOPIC_RESEARCH_GUIDE.md, TITLE_THUMBNAIL_GUIDE.md.
+
 ### Script-aware visuals (see docs/VISUALS.md)
 
 - **Flow prompts are planned from the whole script**: a video context, then a scene card per line (subject, action,

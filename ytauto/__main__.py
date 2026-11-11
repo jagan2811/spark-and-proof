@@ -48,6 +48,11 @@ def main() -> None:
     rp.add_argument("--snapshot", default="7d", choices=list(analytics.SNAPSHOTS))
     vs = sub.add_parser("virality", help="pre-publish Virality Score of a rendered video (docs/VIRALITY_CHECKLIST.md)")
     vs.add_argument("id", type=int)
+    st_ = sub.add_parser("studio", help="record a video's impressions and CTR from YouTube Studio (the API doesn't give them)")
+    st_.add_argument("id", type=int)
+    st_.add_argument("--impressions", type=int, required=True)
+    st_.add_argument("--ctr", type=float, required=True, help="impressions click-through rate in percent, e.g. 3.4")
+    sub.add_parser("diagnose", help="funnel diagnosis of every published video from its latest analytics")
     pf = sub.add_parser("performance", help="post-publish performance review of an uploaded video")
     pf.add_argument("id", type=int)
     sub.add_parser("auth-youtube", help="one-time OAuth login for upload and analytics")
@@ -157,6 +162,27 @@ def main() -> None:
             print(f"Wrote {virality.rescore(cfg, db, LLM(cfg), args.id)}")
         except ValueError as e:
             raise SystemExit(str(e))
+    elif args.cmd == "studio":
+        v = db.get(args.id)
+        if not v or not v.get("youtube_id"):
+            raise SystemExit(f"Video {args.id} isn't published")
+        from datetime import datetime, timezone
+        meta = (v.get("metadata") or {}) | {"studio": {"impressions": args.impressions, "ctr": args.ctr,
+                                                       "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                                       "note": "lifetime numbers from YouTube Studio as of recorded_at"}}
+        db.update(args.id, metadata=meta)
+        db.note(args.id, f"Studio numbers recorded: {args.impressions:,} impressions, {args.ctr}% CTR")
+        print(f"#{args.id}: recorded {args.impressions:,} impressions at {args.ctr}% CTR")
+    elif args.cmd == "diagnose":
+        for v in db.by_status(Status.SCHEDULED):
+            snaps = db.metrics(v["id"])
+            latest = next((snaps[k] for k in reversed(list(analytics.SNAPSHOTS)) if k in snaps), None)
+            dx = analytics.diagnose(v, latest, (v.get("metadata") or {}).get("studio"))
+            print(f"#{v['id']} {v['title']}\n  stages: {', '.join(dx['stages']) or 'none clearly'} (confidence {dx['confidence']})")
+            for e in dx["evidence"]:
+                print(f"  - {e}")
+            for u in dx["unknown"]:
+                print(f"  - unknown: {u}")
     elif args.cmd == "performance":
         analytics.collect(cfg, db, LLM(cfg))
         mature = any(k in db.metrics(args.id) for k in ("7d", "28d"))   # lessons only from a week of data or more

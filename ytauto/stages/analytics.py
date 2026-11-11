@@ -34,8 +34,9 @@ def fetch(api, video_id: str, published: datetime, now: datetime, yt=None) -> di
     start, end = published.date().isoformat(), now.date().isoformat()
     res = _query(api, video_id, start, end, METRICS)
     headers = [h["name"] for h in res.get("columnHeaders", [])]
-    data = dict(zip(headers, (res.get("rows") or [[0] * len(headers)])[0]))
-    data["analytics_ready"] = bool(data.get("views"))
+    rows = res.get("rows") or []
+    data = dict(zip(headers, rows[0])) if rows else {h: None for h in headers}   # no rows yet is "unknown", not zero
+    data["analytics_ready"] = bool(rows and data.get("views"))
     if yt is not None:
         items = yt.videos().list(part="statistics", id=video_id).execute().get("items") or [{}]
         stats = items[0].get("statistics", {})
@@ -44,13 +45,21 @@ def fetch(api, video_id: str, published: datetime, now: datetime, yt=None) -> di
     try:
         res = _query(api, video_id, start, end, IMPRESSIONS)
         data.update(zip([h["name"] for h in res.get("columnHeaders", [])], (res.get("rows") or [[None, None]])[0]))
-    except Exception:   # not available for this channel: CTR stays a YouTube Studio number
-        pass
+        data["impressions_source"] = "api"
+    except Exception as e:   # not offered to this channel: record that, so CTR is "unavailable", never zero
+        data["impressions_source"] = f"unavailable from the API ({type(e).__name__}); record it from Studio: python -m ytauto studio"
     try:
-        res = _query(api, video_id, start, end, "audienceWatchRatio", "elapsedVideoTimeRatio")
-        data["retention"] = res.get("rows") or []   # [[share of video elapsed, share of viewers still watching]]
+        res = _query(api, video_id, start, end, "views", "insightTrafficSourceType")
+        data["traffic_sources"] = {r[0]: r[1] for r in res.get("rows") or []}
     except Exception:
-        data["retention"] = []
+        data["traffic_sources"] = None
+    try:
+        res = _query(api, video_id, start, end, "audienceWatchRatio,relativeRetentionPerformance", "elapsedVideoTimeRatio")
+        rows = res.get("rows") or []
+        data["retention"] = [[r[0], r[1]] for r in rows]   # [[share of video elapsed, share of viewers still watching]]
+        data["relative_retention"] = [[r[0], r[2]] for r in rows]   # vs YouTube videos of similar length: 0.5 = median
+    except Exception:
+        data["retention"], data["relative_retention"] = [], []
     return data
 
 
@@ -66,7 +75,7 @@ def collect(cfg: Config, db: DB, llm: LLM | None = None) -> int:
         if not v["youtube_id"] or not v["publish_at"]:
             continue
         published = datetime.fromisoformat(v["publish_at"].replace("Z", "+00:00"))
-        if published > now:   # scheduled for later, but it may have been made public by hand (1 quota unit)
+        if published > now or not have:   # made public by hand, early or late? check once before measuring (1 quota unit)
             yt = yt or youtube()
             published = actual_publish(db, v, yt) or published
         have = db.metrics(v["id"])
@@ -90,6 +99,73 @@ def actual_publish(db: DB, v: dict, yt) -> datetime | None:
     db.update(v["id"], publish_at=when)
     db.note(v["id"], f"made public early: publish time set to {when} (was scheduled for {v['publish_at']})")
     return datetime.fromisoformat(when.replace("Z", "+00:00"))
+
+
+# ---------------------------------------------------------------- funnel diagnosis
+
+TRAFFIC_NAMES = {"SUBSCRIBER": "browse (home and subscription feeds)", "RELATED_VIDEO": "suggested videos",
+                 "YT_SEARCH": "YouTube search", "EXT_URL": "external sites", "YT_CHANNEL": "channel page",
+                 "NO_LINK_OTHER": "direct or unknown", "PLAYLIST": "playlists", "NOTIFICATION": "notifications",
+                 "SHORTS": "Shorts feed", "END_SCREEN": "end screens"}
+MIN_VIEWS = 100          # fewer views than this: retention shape is noise
+MIN_IMPRESSIONS = 1000   # fewer impressions than this: CTR is noise
+MIN_HOURS = 48           # younger than this: YouTube is still testing the video
+
+
+def _at(curve: list, ratio: float) -> float | None:
+    return min(curve, key=lambda r: abs(r[0] - ratio))[1] if curve else None
+
+
+def diagnose(v: dict, m: dict | None, studio: dict | None = None, now: datetime | None = None) -> dict:
+    """Where in the funnel this video is losing people, with the evidence and how sure we can be. Uses only measured
+    numbers; anything missing is reported as missing, and small samples are named as such instead of concluded on."""
+    now = now or datetime.now(timezone.utc)
+    out = {"stages": [], "evidence": [], "unknown": [], "confidence": "low"}
+    if not m:
+        out["unknown"].append("no analytics snapshot yet")
+        return out
+    published = datetime.fromisoformat(v["publish_at"].replace("Z", "+00:00")) if v.get("publish_at") else None
+    hours = (now - published).total_seconds() / 3600 if published else None
+    views = m.get("views")
+    if hours is not None and hours < MIN_HOURS:
+        out["unknown"].append(f"only {hours:.0f} hours old: YouTube is still testing it; nothing can be concluded yet")
+        return out
+    imp = (studio or {}).get("impressions") or m.get("videoThumbnailImpressions")
+    ctr = (studio or {}).get("ctr") if (studio or {}).get("ctr") is not None else m.get("videoThumbnailImpressionsClickRate")
+    if imp is None:
+        out["unknown"].append("impressions and CTR: not available from the API for this channel; read them in YouTube Studio "
+                              "(Analytics > Reach) and record them with: python -m ytauto studio " + str(v["id"]))
+    elif imp < MIN_IMPRESSIONS:
+        out["stages"].append("A. distribution")
+        out["evidence"].append(f"only {imp:,} impressions: YouTube showed it to very few people, so CTR ({ctr}%) is too small a sample to judge")
+    elif ctr is not None:
+        out["evidence"].append(f"{imp:,} impressions at {ctr:.1f}% CTR")
+    src = m.get("traffic_sources") or {}
+    total = sum(src.values()) or 0
+    if total:
+        share = {k: x / total for k, x in src.items()}
+        search = share.get("YT_SEARCH", 0)
+        out["evidence"].append("traffic: " + ", ".join(f"{TRAFFIC_NAMES.get(k, k.lower())} {x:.0%}"
+                                                     for k, x in sorted(share.items(), key=lambda kv: -kv[1])))
+        if search < 0.1:
+            out["stages"].append("A. distribution")
+            out["evidence"].append(f"search brings {search:.0%} of views: the title and topic aren't matching what people search for")
+    rel = m.get("relative_retention") or []
+    if views is not None and views < MIN_VIEWS:
+        out["unknown"].append(f"retention from only {views} views: too few to trust the curve's shape")
+    if rel:
+        early, mid = _at(rel, 0.1), _at(rel, 0.5)
+        if early is not None and early < 0.4:
+            out["stages"].append("C. opening")
+            out["evidence"].append(f"at 10% of the video, retention is better than only {early:.0%} of similar-length YouTube videos")
+        if mid is not None and mid < 0.3:
+            out["stages"].append("D. storytelling")
+            out["evidence"].append(f"by the midpoint, better than only {mid:.0%} of similar-length videos")
+    if m.get("averageViewPercentage") is not None:
+        out["evidence"].append(f"average viewed {m['averageViewPercentage']:.0f}%")
+    out["stages"] = list(dict.fromkeys(out["stages"]))
+    out["confidence"] = "medium" if (views or 0) >= MIN_VIEWS and imp and imp >= MIN_IMPRESSIONS else "low"
+    return out
 
 
 def _first_30s(retention: list, seconds: float) -> float | None:
@@ -195,16 +271,17 @@ def review(cfg: Config, db: DB, v: dict, llm: LLM | None = None) -> Path:
         if not m:
             continue
         views = m.get("views") or 0
-        actual = {"CTR": m.get("videoThumbnailImpressionsClickRate"),
+        actual = {"CTR": m.get("videoThumbnailImpressionsClickRate") if m.get("videoThumbnailImpressionsClickRate") is not None
+                  else (meta.get("studio") or {}).get("ctr"),
                   "First 30-second retention": _first_30s(m.get("retention") or [], seconds),
                   "Average percentage viewed": m.get("averageViewPercentage"),
-                  "Like rate": 100 * m.get("likes", 0) / views if views else None,
-                  "Share rate": 100 * m.get("shares", 0) / views if views else None}
+                  "Like rate": 100 * (m.get("likes") or 0) / views if views else None,
+                  "Share rate": 100 * (m.get("shares") or 0) / views if views else None}
         rows.append((name, m, actual))
     if not rows:
         out.append("No snapshots yet: the first is taken 6 hours after publishing.")
     for name, m, actual in rows:
-        out += [f"## {name}", "", f"{m.get('views', 0):,} views, {m.get('estimatedMinutesWatched', 0):,} minutes watched, "
+        out += [f"## {name}", "", f"{m.get('views') or 0:,} views, {m.get('estimatedMinutesWatched') or 0:,} minutes watched, "
                 f"average view {int(m.get('averageViewDuration') or 0) // 60}:{int(m.get('averageViewDuration') or 0) % 60:02d}, "
                 f"{m.get('subscribersGained', 0)} subscribers, {m.get('shares', 0)} shares, {m.get('comments', 0)} comments"
                 + (f", {m.get('videoThumbnailImpressions'):,} impressions" if m.get("videoThumbnailImpressions") else ""), "",
@@ -222,6 +299,11 @@ def review(cfg: Config, db: DB, v: dict, llm: LLM | None = None) -> Path:
         if m.get("retention") and v.get("timings"):
             out += ["", "Steepest drop-offs:"] + [f"- {d}" for d in _drops(m["retention"], v["timings"], lines)]
         out.append("")
+    if rows:
+        dx = diagnose(v, rows[-1][1], meta.get("studio"))
+        out += ["## Where it loses people (funnel diagnosis)", "",
+                f"Stages to look at: {', '.join(dx['stages']) or 'none clearly'} (confidence: {dx['confidence']})", ""]
+        out += [f"- {e}" for e in dx["evidence"]] + [f"- Unknown: {u}" for u in dx["unknown"]] + [""]
     if pre:
         out += ["## Prediction vs result", "", f"Pre-publish Virality Score: {pre['score']:.0f}/100 ({pre['band']}); "
                 "it is not changed by these results.", ""] + [f"- {c['cat']}. {c['name']}: {c['points']:g}/{c['max']}" for c in pre["categories"]]
@@ -265,10 +347,10 @@ def report(cfg: Config, db: DB, snapshot: str = "7d") -> str:
             rows.append((v, m))
     if not rows:
         return f"No {snapshot} snapshots yet."
-    med = median(m["views"] for _, m in rows) or 1
+    med = median(m.get("views") or 0 for _, m in rows) or 1
     lines = [f"{len(rows)} videos with {snapshot} data. Median views: {med:,.0f}", ""]
     for v, m in sorted(rows, key=lambda r: r[1]["views"], reverse=True):
-        lines.append(f"{m['views'] / med:>5.1f}x  {m['views']:>9,}  {m['averageViewPercentage']:>5.1f}%  "
+        lines.append(f"{(m['views'] or 0) / med:>5.1f}x  {m['views'] or 0:>9,}  {m.get('averageViewPercentage') or 0:>5.1f}%  "
                      f"score {v['script_score'] or 0:>5.1f}  [{v['pillar']}] {v['title']}")
     from .. import niche
     mix = niche.distribution(cfg, db)

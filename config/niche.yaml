@@ -136,12 +136,13 @@ topic_scoring:                 # topic-selection score: separate from script qua
     timeliness: {weight: 5, guide: "Is there a recent reason to make it now?"}
   min_research_credibility: 5  # 0-10: below this the idea is flagged needs_research and never recommended
   balance_bonus: 5             # at most this many points for an under-represented pillar (never rescues weak evidence)
+  min_signal_channels: 2       # an idea needs outlier videos from this many different channels to be recommended
 
 # ---------------------------------------------------------------- storytelling
 storytelling:
   framework:                   # a flexible order of beats; use what the topic needs, at the length it needs
     - {id: spark, does: "Open with a surprising question and an immediate curiosity gap. No greeting, no introduction."}
-    - {id: stakes, does: "Why the question matters and what the viewer will understand by the end."}
+    - {id: stakes, does: "Why the question matters: what is at stake, what we could get wrong. Raise the next question; never announce what the viewer will know by the end."}
     - {id: context, does: "Only the background needed to follow the investigation; no history lesson."}
     - {id: investigation, does: "Follow the evidence, experiments and engineering as a narrative, not disconnected facts."}
     - {id: turning_point, does: "The unexpected finding that changes or deepens the viewer's understanding."}

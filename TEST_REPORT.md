@@ -6,11 +6,11 @@ Date: 2026-11-11.
 
 ```
 D:\Youtube\.venv\Scripts\python.exe -m pytest tests -q
-252 passed
+257 passed
 ```
 
 - 192 tests in `tests/test_pipeline.py` (existing; 3 updated to the new rules).
-- 59 new tests in `tests/test_architecture.py`, and 1 new test in `tests/test_pipeline.py`.
+- 64 new tests in `tests/test_architecture.py`, and 1 new test in `tests/test_pipeline.py`.
 - 0 failures, 0 skipped.
 
 **No test used real credits or reached YouTube.** The suite runs with `DRY_RUN=1` and a temporary database and
@@ -158,6 +158,18 @@ Seven tests; the full mapping to the requested scenarios is in `docs/WRITING_UPG
 
 19 tests; the mapping to the requested cases is in `docs/VISUALS.md`. A live run on five real lines of video #3 is
 described there too.
+
+## Growth audit
+
+| Test | Shows that |
+|---|---|
+| `test_missing_analytics_are_unknown_not_zero` | An empty report and a refused CTR request are stored as unknown, never 0 |
+| `test_the_diagnosis_uses_evidence_and_refuses_to_conclude_on_tiny_samples` | Video #1's real numbers give distribution, opening and storytelling; 40 views, 3 hours or 400 impressions are named as too little to judge |
+| `test_a_studio_number_is_used_for_ctr_and_never_zero` | Recorded Studio numbers are used and raise confidence |
+| `test_shorts_are_not_demand_for_a_documentary_and_one_channel_is_not_enough` | A 50-second Short is not a signal; one channel is `thin_demand`; two channels can be recommended |
+| `test_the_roadmap_line_is_banned_and_no_longer_asked_for` | Video #2's real roadmap line is caught; the framework no longer asks for it |
+
+All analytics calls in tests are stubs. The diagnosis was also run on live data for the audit (read-only).
 
 ## Not verified
 
