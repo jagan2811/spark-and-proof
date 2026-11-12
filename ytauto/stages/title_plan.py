@@ -198,7 +198,8 @@ def ensure(cfg: Config, llm: LLM, script: Script, d: Path, db=None, feedback: li
     path = d / "title_plan.json"
     key = script_stage.voice_hash(script) + script.title
     cached = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-    if cached and cached.get("key") == key and not feedback:
+    # A failed plan is saved for the report but never reused: the next call tries again (an outage is temporary).
+    if cached and cached.get("key") == key and not feedback and cached.get("status") != "error":
         return cached
     measured = measured_titles(cfg, db) if db is not None else ""
     plan, err = scorer.attempt(cfg, "Title plan", lambda: propose(cfg, llm, script, measured, feedback),

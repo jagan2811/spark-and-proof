@@ -22,6 +22,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("YTAUTO_DB", str(tmp_path / "test.sqlite"))
     monkeypatch.setenv("YTAUTO_MEDIA", str(tmp_path / "media"))
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "")
+    monkeypatch.setenv("YTAUTO_LESSONS", str(tmp_path / "LESSONS.md"))   # never the real docs/LESSONS.md
     get_config.cache_clear()
     cfg = get_config()
     cfg.settings["scoring"]["blocking_rules"] = []   # dry-run scripts are far shorter than a real video

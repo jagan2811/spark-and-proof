@@ -20,6 +20,11 @@ that moment, so videos are compared at the same age (7 days with 7 days).
 If a video was made public by hand before or after its scheduled slot, its real publish time is read from YouTube
 before the first snapshot.
 
+**Late snapshots** (since 2026-11-13): a snapshot collected more than 6 hours after its age (the PC was off, runs
+paused) is measured from the publish date to the snapshot's own age, not to today, and without today's live counts.
+Each snapshot stores `collected_late` and `window_end`. Analytics works in whole days, so 6h and 24h are approximate
+either way.
+
 ## Recording Studio numbers
 
 ```
@@ -51,7 +56,7 @@ Confidence is "medium" only with at least 100 views and 1,000 impressions; other
 ## How results reach future videos
 
 - **The writer and the brief** get the measured results of published videos (`analytics.lessons_for_writer`): views,
-  share watched, CTR when known, first-30-second retention, the steepest drop-offs with the line that was playing, and
+  share watched, CTR when known (the Studio numbers you recorded, else the API's), first-30-second retention, the steepest drop-offs with the line that was playing, and
   the title and thumbnail approach used. These are labelled as small samples.
 - **The title planner** gets earlier titles' measured results by strategy (`title_plan.measured_titles`).
 - **The lessons log** (`docs/LESSONS.md`): 2-5 lessons written from each 7-day and 28-day review.

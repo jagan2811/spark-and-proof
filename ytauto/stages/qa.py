@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 from ..config import Config
-from ..media_tools import measure_loudness, probe, run
+from ..media_tools import TIMEOUT_S, measure_loudness, probe, run
 
 
 def _loudness(path: Path, target: float) -> float:
@@ -23,8 +23,11 @@ def _silences(path: Path, min_seconds: float = 1.5) -> int:
 def _audio_seconds(path: Path) -> float:
     """Seconds of audio actually decoded from the file, as opposed to the stream's end time
     (a packet before a timestamp jump still claims to last until the next one)."""
-    proc = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-ac", "1", "-ar", "8000",
-                           "-f", "s16le", "-"], capture_output=True)
+    try:
+        proc = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-ac", "1", "-ar", "8000",
+                               "-f", "s16le", "-"], capture_output=True, timeout=TIMEOUT_S)
+    except subprocess.TimeoutExpired as e:   # a stage error, never a guessed length
+        raise RuntimeError(f"decoding the audio of {path.name} did not finish within {TIMEOUT_S // 60} minutes") from e
     return len(proc.stdout) / 2 / 8000
 
 

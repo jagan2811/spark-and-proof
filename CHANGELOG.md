@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-11-13: project audit (docs/project-audit/)
+
+- **Analytics snapshots collected late are measured at their own age.** Before, if `run` didn't run for a while,
+  every overdue snapshot (6h, 24h, 48h...) was saved with today's totals and live counts. Now the Analytics window
+  ends at the snapshot's age, live counts are used only on time, and each snapshot records `collected_late` and
+  `window_end`. `report` no longer crashes on a snapshot YouTube hadn't processed.
+- **Studio CTR reaches the writer and the title planner** (it was used only by `diagnose` and `performance.md`).
+- **A failed title or thumbnail plan is tried again** instead of being served from cache for that script for ever.
+- **Telegram can't stop the pipeline.** A failed poll or message is logged and every stage still runs; presses are
+  saved one by one, so none is lost or applied twice.
+- **ffmpeg/ffprobe calls stop after 2 hours** (`media_tools.TIMEOUT_S`) instead of holding `db/run.lock` for ever.
+- **Gate 2 never judges a rejected clip's old frames** when a remade clip can't be decoded.
+- **A new video and its "created" event are one transaction.**
+- **Unknown ids** in `retry`, `show`, `reject`, `performance` give a message instead of a traceback.
+- `requirements.txt` declares `numpy` and `onnxruntime` (imported directly; already installed).
+- `.env.example` no longer holds a key value. **Rotate the Vultr key that was in it.**
+- 19 regression tests in `tests/test_audit_2026_11_13.py`; full suite 281 passed.
+
+No database table, column or row changed; no setting changed.
+
+### Phase 1 of the fix plan (docs/project-audit/ACTION_PLAN.md)
+
+- **Commands that change a video refuse while `run` works** (they take `db/run.lock`), so two writers can no longer
+  overwrite each other's data in the same row. Read-only commands are unaffected.
+- **A Short that failed to upload is tried again** on later runs while its video is still scheduled; too close to
+  publishing, you get one note to upload `short.mp4` yourself.
+- **The 3D-motion (parallax) render has a time limit** like every other ffmpeg call.
+- **The Telegram offset file lives beside the database** (`approvals.offset_file`); same `db/` folder in production.
+- **The lessons log path can be redirected** with `YTAUTO_LESSONS`; tests use a temporary file, never `docs/LESSONS.md`.
+- 7 more regression tests; full suite 288 passed.
+
 ## 2026-11-12
 
 - **10-minute videos are allowed**: `niche.yaml` `format.min_minutes` 12 to 10. The quality audit asks for flat

@@ -81,7 +81,8 @@ For AI coding sessions. Read [AI_CONTEXT.md](../../AI_CONTEXT.md) first (the map
 8. **Assuming docs are current.** Dated reports (AUDIT, TEST, GROWTH, VISUALS, WRITING_UPGRADE) are snapshots;
    verify against code. Older docs use `D:\Youtube` paths; this checkout is `D:\Youtube_v2` (another checkout
    exists at `D:\Youtube`, same commit as of 2026-11-12).
-9. **Overwriting `metadata` with a stale copy** (whole-column JSON). Re-read with `db.get` just before updating, as
+9. **Overwriting `metadata` with a stale copy** (whole-column JSON). A new CLI command that writes must be added to
+   `__main__.WRITES` so it waits for a running `run` (AUD-13). Within a run, re-read with `db.get` just before updating, as
    `pipeline.publish.record` does.
 10. **Uncommitted work in the tree.** At the time of writing, `stages/flow_credits.py` (new), the `credits` CLI
     command, a `visual_plan` hook and one test are uncommitted; don't commit or rewrite them as part of other work.

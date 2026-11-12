@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 
@@ -66,6 +67,22 @@ def main() -> None:
     if cfg.dry_run:
         print("[DRY_RUN] no paid API calls; placeholder voice and visuals; no upload")
 
+    # A command that changes a video refuses while `run` works (it holds db/run.lock): both rewrite the same row's
+    # JSON whole, so the later write would silently drop the other's keys (approval, scores, Studio numbers).
+    # Read-only commands never take the lock.
+    with contextlib.ExitStack() as stack:
+        if args.cmd in WRITES and not stack.enter_context(pipeline.single_run(cfg.db_path.parent / "run.lock")):
+            raise SystemExit(f"`{args.cmd}` waits for the `ytauto run` that is working now (db/run.lock is held); "
+                             "nothing was changed. Run it again once that run has finished.")
+        _dispatch(args, cfg, db)
+
+
+# Commands that write to a video's row or files (they wait for a running `run`).
+WRITES = {"approve", "reject", "improve", "rebrief", "research", "title", "retry", "virality", "studio",
+          "performance"}   # add "credits" with the Flow-credits command
+
+
+def _dispatch(args: argparse.Namespace, cfg, db: DB) -> None:
     if args.cmd == "ideas":
         ids = ideas.propose(cfg, db, LLM(cfg))
         for i in ids:
@@ -73,8 +90,9 @@ def main() -> None:
             t = (v["idea"] or {}).get("topic_score") or {}
             score = f"topic {t['score']}/100" if t.get("score") is not None else "topic not scored"
             flags = ("; " + "; ".join(t["flags"])) if t.get("flags") else ""
-            approvals.notify(v, f"Idea #{i} [{v['pillar']}] {score}{flags}\n{v['title']}\n{v['premise']}\n"
-                                f"Question: {(v['idea'] or {}).get('central_question', '')}")
+            if problem := approvals.try_notify(v, f"Idea #{i} [{v['pillar']}] {score}{flags}\n{v['title']}\n{v['premise']}\n"
+                                                  f"Question: {(v['idea'] or {}).get('central_question', '')}"):
+                print(problem)
             print(f"#{i} [{v['pillar']}] {score}{flags}  {v['title']}")
         print(f"{len(ids)} idea(s) proposed. Approve with: python -m ytauto approve <id>")
     elif args.cmd == "run":
@@ -89,7 +107,8 @@ def main() -> None:
             if todo := WAITING.get(v["status"]):
                 print(f"      waiting for you: {todo}")
     elif args.cmd == "show":
-        v = db.get(args.id)
+        if not (v := db.get(args.id)):
+            raise SystemExit(f"No video {args.id}")
         print(json.dumps({k: v[k] for k in ("id", "status", "title", "premise", "script_score", "score_card", "script", "qa", "metadata")},
                          indent=2, ensure_ascii=False))
         for e in db.events(args.id):
@@ -110,6 +129,8 @@ def main() -> None:
         except ValueError as e:
             raise SystemExit(str(e))
     elif args.cmd == "reject":
+        if not db.get(args.id):
+            raise SystemExit(f"No video {args.id}")
         approvals.reject(db, args.id, args.note)
         print(f"#{args.id} rejected")
     elif args.cmd == "improve":
@@ -170,6 +191,8 @@ def main() -> None:
         db.note(args.id, f"title locked: {args.title}")
         print(f"#{args.id} title locked: {args.title}")
     elif args.cmd == "retry":
+        if not db.get(args.id):
+            raise SystemExit(f"No video {args.id}")
         if db.get(args.id)["status"] == Status.QA_FAILED:
             db.set_status(args.id, Status.SCRIPT_APPROVED, "retry render")
             print(f"#{args.id} queued for re-render on the next run")
@@ -206,6 +229,8 @@ def main() -> None:
             for u in dx["unknown"]:
                 print(f"  - unknown: {u}")
     elif args.cmd == "performance":
+        if not (db.get(args.id) or {}).get("youtube_id"):
+            raise SystemExit(f"Video {args.id} isn't uploaded, so it has no performance to review")
         analytics.collect(cfg, db, LLM(cfg))
         mature = any(k in db.metrics(args.id) for k in ("7d", "28d"))   # lessons only from a week of data or more
         print(f"Wrote {analytics.review(cfg, db, db.get(args.id), LLM(cfg) if mature else None)}")

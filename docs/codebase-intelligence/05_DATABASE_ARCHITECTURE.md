@@ -63,8 +63,8 @@ erDiagram
 | `metrics` | PK; `UNIQUE(video_id, snapshot)` (autoindex); FK declared | `save_metrics` (INSERT OR REPLACE) | `metrics`, analytics review/diagnose/report, `lessons_for_writer` |
 | `events` | PK; `idx_events_video`; no FK | `_event` via `create_video`, `set_status`, `note` | `events`, `error_streak`, `show` |
 
-The `metrics.snapshot` column comment in `db.SCHEMA` still says `24h | 72h | 7d | 28d`; the real names are those of
-`analytics.SNAPSHOTS`.
+`metrics.snapshot` names are those of `analytics.SNAPSHOTS` (6h, 24h, 48h, 7d, 28d). Since 2026-11-13 each
+snapshot's JSON also holds `collected_late` and `window_end` (older rows lack them).
 
 ## JSON columns (`db.JSON_FIELDS`: idea, script, score_card, timings, metadata, qa)
 
@@ -82,8 +82,8 @@ Encoded on write by `create_video`/`update`, decoded by `_decode`. Shapes:
 ## Write semantics
 
 - `update(**fields)` builds `UPDATE videos SET k = ?` from keyword names (internal callers only) and commits.
-- `set_status` writes the status and its event in one transaction (rollback on failure). `create_video` commits the
-  insert and then the "created" event separately.
+- `set_status` writes the status and its event in one transaction (rollback on failure); since 2026-11-13
+  `create_video` does the same for the row and its "created" event.
 - `note` adds an event with `from_status = to_status` (errors, manual notes). `error_streak` counts the trailing
   events whose note starts with `"<label> error:"`.
 - `add_script_version` numbers versions with `COUNT(*)+1`; no unique constraint on `(video_id, version)`.

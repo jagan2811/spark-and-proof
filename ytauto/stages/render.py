@@ -6,9 +6,11 @@ import json
 import math
 import random
 import subprocess
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from .. import media_tools
 from ..config import Config
 from ..media_tools import ffmpeg, loudnorm_filter, measure_loudness
 from ..schemas import Script
@@ -92,14 +94,35 @@ def _parallax_clip(cfg: Config, image: str, seconds: float, out: str, zoom: tupl
            "-filter_complex", _with_label("[0:v]setsar=1", label, seconds), "-map", "[o]",
            "-frames:v", str(frames), *CLIP_CODEC, out]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd)
+    # A stuck ffmpeg would block the frame writes (and the run lock) for ever: a watchdog stops it after
+    # media_tools.TIMEOUT_S. stderr is read on its own thread so a full pipe can't stall ffmpeg either.
+    timed_out = threading.Event()
+
+    def stop() -> None:
+        timed_out.set()
+        proc.kill()
+    watchdog = threading.Timer(media_tools.TIMEOUT_S, stop)
+    err: list[bytes] = []
+    reader = threading.Thread(target=lambda: err.append(proc.stderr.read()), daemon=True)
+    watchdog.start()
+    reader.start()
     try:
         for frame in parallax.frames(rgb, depth, z0, z1, frames, drift):
             proc.stdin.write(frame.tobytes())
+    except OSError:   # ffmpeg stopped reading (finished, failed or was stopped): its exit code says which
+        pass
     finally:
-        proc.stdin.close()
-    err = proc.stderr.read().decode(errors="replace")
-    if proc.wait() != 0:
-        raise RuntimeError(f"ffmpeg failed on {out}:\n{err[-2000:]}")
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+    code = proc.wait()
+    watchdog.cancel()
+    reader.join(timeout=10)
+    if timed_out.is_set():
+        raise RuntimeError(f"ffmpeg did not finish {out} within {media_tools.TIMEOUT_S / 60:.0f} minutes and was stopped")
+    if code != 0:
+        raise RuntimeError(f"ffmpeg failed on {out}:\n{b''.join(err).decode(errors='replace')[-2000:]}")
 
 
 def _video_clip(cfg: Config, clip: dict, label: str | None, seconds: float, out: str, cwd: Path) -> None:

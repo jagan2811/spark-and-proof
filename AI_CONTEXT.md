@@ -90,10 +90,13 @@ status only with `db.set_status`; append-only history; additive schema changes o
 
 ## Limitations and technical debt (top items)
 
-- A secret is committed in `.env.example` (rotate it). → [09](docs/codebase-intelligence/09_TECHNICAL_DEBT_AND_RISKS.md) P0-1
-- A Telegram failure (if configured) or a hung ffmpeg stalls every run. P2-2, P2-3
-- Late analytics snapshots are stored under the wrong age. P2-1
-- `pipeline.produce`, `scorer.py`, `assets.py`, `virality.py` are large and tightly coupled. P2-5, P2-9
+Live status: [docs/project-audit/ISSUE_TRACKER.md](docs/project-audit/ISSUE_TRACKER.md) (32 issues, 17 fixed on
+2026-11-13); order of the rest: [ACTION_PLAN.md](docs/project-audit/ACTION_PLAN.md).
+
+- A Vultr key was committed in `.env.example` (value now blanked; the key itself still needs rotating). AUD-01
+- Commands that change a video refuse while `run` holds `db/run.lock` (`__main__.WRITES`); add any new writing
+  command to that set.
+- `pipeline.produce`, `scorer.py`, `assets.py`, `virality.py` are large and tightly coupled. AUD-14, AUD-17
 - Google Flow clips are made by hand; the YouTube API project is unaudited (uploads stay private).
 
 ## Conventions and rules

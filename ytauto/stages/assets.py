@@ -336,8 +336,11 @@ def content_crop(path: str, start: float, seconds: float) -> str | None:
 
 def is_chroma_key(path: str, at: float) -> bool:
     """True for green/blue-screen clips (made for compositing): over a third of the frame is flat key colour."""
-    proc = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", str(at), "-i", path, "-frames:v", "1",
-                           "-vf", "scale=64:36", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True)
+    try:   # one frame: seconds normally; a stuck download is treated like an unreadable clip
+        proc = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", str(at), "-i", path, "-frames:v", "1",
+                               "-vf", "scale=64:36", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        return False
     px = proc.stdout
     if proc.returncode != 0 or not px:
         return False

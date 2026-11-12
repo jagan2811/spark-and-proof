@@ -4,6 +4,13 @@ Discovery audit of 2026-11-13. Nothing was changed while auditing. **Confirmed**
 end to end, by the live data (read-only), or by a test; **potential** = a plausible failure that was not observed.
 Items carried over from [AUDIT_REPORT.md](../../AUDIT_REPORT.md) keep their `F` number.
 
+**Update 2026-11-13 (project audit):** the issues below are now tracked as `AUD-nn` in
+[docs/project-audit/ISSUE_TRACKER.md](../project-audit/ISSUE_TRACKER.md), which is the live status. Fixed and verified
+that day: P0-1 (template; key rotation is yours), P2-1, P2-2, P2-3 (except the parallax `Popen`, AUD-29), P3-2, P3-4,
+P3-6, P3-11, P3-13. P3-7 was wrong: `virality.gate_settings` already fails any non-private upload (now AUD-20, P4).
+The audit also found and fixed AUD-04 (failed title/thumbnail plans cached for ever), AUD-05 (`report` crash) and
+AUD-06 (Studio CTR not reaching the writer).
+
 Overall: the core safety properties hold. The publishing gate, approval fingerprint, render record, bounded loops,
 per-stage failure pause and dry-run default were each traced and behave as documented. The findings below are
 mostly about robustness at the edges and maintainability.
@@ -44,7 +51,7 @@ None found. The previous audit's P0/P1 items (F1-F14) are fixed and their tests 
 | P3-4 | `create_video` commits the insert and the "created" event separately (not one transaction, unlike `set_status`). | Confirmed | `db.create_video` |
 | P3-5 | `add_script_version` numbers by `COUNT(*)+1` with no unique `(video_id, version)`. Safe under the run lock; concurrent `improve` + `run` could duplicate a number. | Potential | `db.add_script_version` |
 | P3-6 | `retry <id>` with an unknown id crashes with `TypeError` (`db.get` returns None). `show <id>` likewise. | Confirmed | `__main__.py` |
-| P3-7 | `upload.privacy` validation accepts `unlisted`/`public`, but every upload also sends `publishAt`, which YouTube only accepts with `private`. | Potential | `config.settings_problems`, `upload.upload` |
+| P3-7 | ~~`upload.privacy` validation accepts `unlisted`/`public`, but every upload also sends `publishAt`.~~ Corrected 2026-11-13: `virality.gate_settings` fails any non-private setting, so such a config never uploads (AUD-20, informational). | Not a defect | `config.settings_problems`, `virality.gate_settings` |
 | P3-8 | A failed Short upload is only noted; nothing retries it later (the video is already `SCHEDULED`). | Confirmed | `pipeline.publish` |
 | P3-9 | `research.page_text` fetches any URL the model returns (redirects followed) with no scheme/host filter: a local-network address would be requested. Low impact on a single-user PC. | Potential | `research.page_text` |
 | P3-10 | The Claude CLI gets the system prompt and JSON schema as command-line arguments. Windows limits a command line to 32,767 characters; measured: writer system prompt 15.1k chars, largest schema (`Brief`) 3.5k. Growth of `style_guide.md` or `niche.yaml` text could hit the limit. | Potential | `llm._parse_cli` |

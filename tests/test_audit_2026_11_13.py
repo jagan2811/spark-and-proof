@@ -1,0 +1,403 @@
+"""Regression tests for the 2026-11-13 project audit (docs/project-audit/). Each test names the issue it covers.
+Everything external is faked: no Claude, no YouTube, no Telegram, no ffmpeg runs."""
+import dataclasses
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from tests.test_architecture import FakeAnalytics
+from tests.test_pipeline import _good, env  # noqa: F401
+from ytauto.db import Status
+from ytauto.llm import LLMError
+
+
+class _FlakyLLM:
+    """Fails the first `fail` calls, then answers with the caller's fake (the dry-run answer)."""
+
+    def __init__(self, fail=1):
+        self.fail, self.calls = fail, 0
+
+    def parse(self, *, fake, **_):
+        self.calls += 1
+        if self.calls <= self.fail:
+            raise LLMError("Could not reach the Claude API")
+        return fake()
+
+
+# ---------------------------------------------------------------- AUD-04: plan failures were cached as final
+
+def test_a_failed_title_plan_is_retried_not_served_from_cache(env, tmp_path):
+    from ytauto.stages import title_plan
+    cfg, _, _ = env
+    cfg.settings["scoring"]["judge_retries"] = 0
+    script, llm = _good(cfg), _FlakyLLM(fail=1)
+    first = title_plan.ensure(cfg, llm, script, tmp_path)
+    assert first["status"] == "error"
+    second = title_plan.ensure(cfg, llm, script, tmp_path)          # the outage is over
+    assert second.get("status") != "error" and second["candidates"] and llm.calls == 2
+
+
+def test_a_failed_thumbnail_plan_is_retried_not_served_from_cache(env, tmp_path):
+    from ytauto.stages import thumbnail_plan
+    cfg, _, _ = env
+    cfg.settings["scoring"]["judge_retries"] = 0
+    script, llm = _good(cfg), _FlakyLLM(fail=1)
+    titles = ["One title", "Two title"]
+    assert thumbnail_plan.ensure(cfg, llm, script, titles, tmp_path)["status"] == "error"
+    second = thumbnail_plan.ensure(cfg, llm, script, titles, tmp_path)
+    assert second.get("status") != "error" and second["concepts"] and llm.calls == 2
+
+
+def test_a_good_title_plan_is_still_cached(env, tmp_path):
+    from ytauto.stages import title_plan
+    cfg, _, _ = env
+    script, llm = _good(cfg), _FlakyLLM(fail=0)
+    title_plan.ensure(cfg, llm, script, tmp_path)
+    title_plan.ensure(cfg, llm, script, tmp_path)
+    assert llm.calls == 1                                              # unchanged script: no second call
+
+
+# ---------------------------------------------------------------- AUD-02: late snapshots stored with later data
+
+def test_late_snapshots_are_measured_at_their_own_age(env, monkeypatch):
+    from ytauto import youtube_auth
+    from ytauto.stages import analytics
+    cfg, db, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    published = datetime.now(timezone.utc) - timedelta(days=10)
+    vid = db.create_video(Status.SCHEDULED, pillar="p", title="t", premise="p", idea={})
+    db.update(vid, youtube_id="yt1", publish_at=published.strftime("%Y-%m-%dT%H:%M:%SZ"), metadata={})
+    ends, live_lists = [], []
+
+    class Recording(FakeAnalytics):
+        def reports(self):
+            inner = super().reports()
+
+            class Q:
+                def query(self, **k):
+                    if k["metrics"] == analytics.METRICS:
+                        ends.append(k["endDate"])
+                    return inner.query(**k)
+            return Q()
+
+    class YT:
+        def videos(self):
+            class V:
+                def list(self, part, **k):
+                    live_lists.append(part)
+                    return type("R", (), {"execute": lambda s: {"items": [
+                        {"status": {"privacyStatus": "private"}, "statistics": {"viewCount": "999"}}]}})()
+            return V()
+    monkeypatch.setattr(youtube_auth, "youtube", lambda: YT())
+    monkeypatch.setattr(youtube_auth, "analytics", lambda: Recording({}))
+    assert analytics.collect(live, db) == 4                            # 6h, 24h, 48h and 7d were all overdue
+    want = [(published + timedelta(hours=h)).date().isoformat() for h in (6, 24, 48, 168)]
+    assert ends == want                                                # each window ends at its own age, not today
+    snaps = db.metrics(vid)
+    assert all(snaps[n]["collected_late"] for n in ("6h", "24h", "48h", "7d"))
+    assert snaps["6h"].get("views") is None                            # today's live count (999) is not passed off as the 6h count
+    assert live_lists == ["status,snippet"]                            # only the publish-time check; no live statistics
+
+
+def test_an_on_time_snapshot_still_uses_live_counts(env, monkeypatch):
+    from ytauto import youtube_auth
+    from ytauto.stages import analytics
+    cfg, db, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    published = datetime.now(timezone.utc) - timedelta(hours=7)
+    vid = db.create_video(Status.SCHEDULED, pillar="p", title="t", premise="p", idea={})
+    db.update(vid, youtube_id="yt1", publish_at=published.strftime("%Y-%m-%dT%H:%M:%SZ"), metadata={})
+
+    class YT:
+        def videos(self):
+            return type("V", (), {"list": lambda s, **k: type("R", (), {"execute": lambda s: {"items": [
+                {"status": {"privacyStatus": "private"}, "statistics": {"viewCount": "12"}}]}})()})()
+    monkeypatch.setattr(youtube_auth, "youtube", lambda: YT())
+    monkeypatch.setattr(youtube_auth, "analytics", lambda: FakeAnalytics({}))
+    assert analytics.collect(live, db) == 1
+    snap = db.metrics(vid)["6h"]
+    assert snap["views"] == 12 and not snap["collected_late"]
+
+
+# ---------------------------------------------------------------- AUD-05: report crashed on unready analytics
+
+def test_report_skips_snapshots_without_watch_data(env):
+    from ytauto.stages import analytics
+    cfg, db, _ = env
+    for k, (views, avp) in enumerate(((40, None), (100, 31.0), (80, 25.0), (60, 20.0))):
+        vid = db.create_video(Status.SCHEDULED, pillar="how_it_works", title=f"t{views}", premise="p", idea={})
+        db.update(vid, score_card={"scores": [{"criterion": "hook", "score": 6 + k}]})
+        db.save_metrics(vid, "7d", {"views": views, "averageViewPercentage": avp})
+    text = analytics.report(cfg, db, "7d")                             # used to raise TypeError on None
+    assert "4 videos with 7d data" in text
+    assert "hook: +" in text or "hook: -" in text                      # the three videos with data still correlate
+
+
+# ---------------------------------------------------------------- AUD-06: Studio CTR never reached the writer
+
+def test_studio_ctr_reaches_the_writer_and_the_title_planner(env):
+    from ytauto.stages import analytics, title_plan
+    cfg, db, _ = env
+    vid = db.create_video(Status.SCHEDULED, pillar="p", title="Title one", premise="p", idea={})
+    db.update(vid, youtube_id="yt1", publish_at="2026-11-01T15:00:00Z",
+              metadata={"titles": ["Title one"], "chosen_title": 0, "title_strategies": {"Title one": "curiosity"},
+                        "studio": {"impressions": 1500, "ctr": 2.7, "recorded_at": "x"}})
+    db.save_metrics(vid, "7d", {"views": 152, "averageViewPercentage": 26.0, "analytics_ready": True})
+    assert "CTR 2.7% on 1,500 impressions" in analytics.lessons_for_writer(cfg, db)
+    assert "CTR 2.7%" in title_plan.measured_titles(cfg, db)
+
+
+# ---------------------------------------------------------------- AUD-03: a Telegram failure stopped the whole run
+
+def test_a_messaging_failure_does_not_stop_the_run(env, monkeypatch):
+    import requests
+    from ytauto import approvals, pipeline
+    cfg, db, llm = env
+    vid = db.create_video(Status.IDEA_APPROVED, pillar="how_it_works", title="t", premise="p", idea={})
+
+    def down(*a, **k):
+        raise requests.ConnectionError("api.telegram.org unreachable")
+    monkeypatch.setattr(approvals, "poll", down)
+    monkeypatch.setattr(approvals, "notify", down)
+    said = []
+    pipeline.run_once(cfg, db, llm, log=said.append)
+    assert db.get(vid)["status"] == Status.BRIEF_READY                # the brief was still written
+    assert any("Telegram" in s for s in said)                          # and the failure was reported, not hidden
+    assert not any("brief error" in (e["note"] or "") for e in db.events(vid))   # a notice failure is not a stage failure
+
+
+def test_a_failed_update_does_not_stop_later_updates_or_replay_them(env, monkeypatch, tmp_path):
+    from ytauto import approvals
+    cfg, db, _ = env
+    a = db.create_video(Status.IDEA_PROPOSED, pillar="p", title="a", premise="p", idea={})
+    b = db.create_video(Status.IDEA_PROPOSED, pillar="p", title="b", premise="p", idea={})
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
+    updates = [{"update_id": 7, "callback_query": {"id": "q1", "data": f"a:{a}", "message": {"chat": {"id": 42}}}},
+               {"update_id": 8, "callback_query": {"id": "q2", "data": f"a:{b}", "message": {"chat": {"id": 42}}}}]
+
+    def telegram(method, **payload):
+        if method == "getUpdates":
+            return {"result": [u for u in updates if u["update_id"] >= payload["offset"]]}
+        if method == "answerCallbackQuery" and payload["callback_query_id"] == "q1":
+            raise OSError("answer failed")
+        return {}
+    monkeypatch.setattr(approvals, "_telegram", telegram)
+    assert approvals.poll(db) == 2                                     # the second press is still applied
+    assert db.get(a)["status"] == db.get(b)["status"] == Status.IDEA_APPROVED
+    assert approvals.offset_file(db).read_text() == "9"                # both consumed: nothing replays
+    assert approvals.offset_file(db).parent == cfg.db_path.parent      # AUD-31: beside this database, not the real db/
+
+
+# ---------------------------------------------------------------- AUD-07: ffmpeg had no timeout
+
+def test_a_hung_ffmpeg_becomes_a_clear_error(monkeypatch):
+    from ytauto import media_tools
+
+    def hang(args, **k):
+        assert k.get("timeout"), "ffmpeg must run with a timeout"
+        raise subprocess.TimeoutExpired(args, k["timeout"])
+    monkeypatch.setattr(media_tools.subprocess, "run", hang)
+    with pytest.raises(RuntimeError, match="did not finish within"):
+        media_tools.ffmpeg("-i", "x.mp4", "y.mp4")
+
+
+def test_a_remade_clip_is_never_judged_on_the_old_clips_frames(tmp_path, monkeypatch):
+    from PIL import Image
+    from ytauto.stages import visual_plan
+    out = tmp_path / "line_005.jpg"
+    for k in range(6):                                                 # frames left by the rejected first clip
+        Image.new("RGB", (48, 27), (255, 0, 0)).save(tmp_path / f"line_005_{k}.jpg")
+
+    def ffmpeg_fails(args, **k):
+        if args[0] == "ffprobe":
+            return subprocess.CompletedProcess(args, 0, "8.0\n", "")
+        return subprocess.CompletedProcess(args, 1, b"", b"corrupt")   # the new clip can't be decoded: writes nothing
+    monkeypatch.setattr(visual_plan.subprocess, "run", ffmpeg_fails)
+    assert visual_plan.frames(tmp_path / "line_005.mp4", out, 6) is None   # a failure, not the old red frames
+
+
+def test_the_env_template_holds_no_values(tmp_path):
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    filled = [line.split("=", 1)[0] for line in (root / ".env.example").read_text(encoding="utf-8").splitlines()
+              if "=" in line and not line.lstrip().startswith("#") and line.split("=", 1)[1].strip()]
+    assert filled == ["DRY_RUN"]                                       # secrets belong in .env, never in the template
+
+
+# ---------------------------------------------------------------- AUD-08: a video row without its "created" event
+
+def test_a_new_video_and_its_created_event_are_one_transaction(env, monkeypatch):
+    cfg, db, _ = env
+    real = db._event
+
+    def broken(*a, **k):
+        raise RuntimeError("disk full")
+    monkeypatch.setattr(db, "_event", broken)
+    with pytest.raises(RuntimeError):
+        db.create_video(Status.IDEA_PROPOSED, pillar="p", title="t", premise="p", idea={})
+    monkeypatch.setattr(db, "_event", real)
+    assert db.all() == []                                              # no half-created row
+
+
+# ---------------------------------------------------------------- AUD-09: unknown ids crashed the CLI
+
+@pytest.mark.parametrize("cmd", [["retry", "999"], ["show", "999"], ["reject", "999"], ["performance", "999"],
+                                 ["improve", "999"], ["title", "999", "A title"]])
+def test_unknown_video_ids_give_a_message_not_a_traceback(env, monkeypatch, capsys, cmd):
+    from ytauto import __main__ as cli
+    monkeypatch.setattr(sys, "argv", ["ytauto", *cmd])
+    with pytest.raises(SystemExit) as e:
+        cli.main()
+    assert "999" in str(e.value)
+
+
+# ================================================================ phase 1 of docs/project-audit/ACTION_PLAN.md
+
+# ---------------------------------------------------------------- AUD-13: writing commands wait for a running `run`
+
+def test_a_writing_command_refuses_while_a_run_holds_the_lock(env, monkeypatch):
+    from ytauto import __main__ as cli, pipeline
+    cfg, db, _ = env
+    vid = db.create_video(Status.IDEA_PROPOSED, pillar="p", title="t", premise="p", idea={})
+    monkeypatch.setattr(sys, "argv", ["ytauto", "approve", str(vid)])
+    with pipeline.single_run(cfg.db_path.parent / "run.lock") as free:   # a run is working
+        assert free
+        with pytest.raises(SystemExit) as e:
+            cli.main()
+        assert "run.lock" in str(e.value)
+    assert db.get(vid)["status"] == Status.IDEA_PROPOSED              # nothing was changed
+    cli.main()                                                         # the run finished: now it goes through
+    assert db.get(vid)["status"] == Status.IDEA_APPROVED
+    with pipeline.single_run(cfg.db_path.parent / "run.lock") as free:
+        assert free                                                    # and the command released the lock
+
+
+def test_read_only_commands_never_wait_for_the_lock(env, monkeypatch, capsys):
+    from ytauto import __main__ as cli, pipeline
+    cfg, db, _ = env
+    db.create_video(Status.IDEA_PROPOSED, pillar="p", title="visible", premise="p", idea={})
+    monkeypatch.setattr(sys, "argv", ["ytauto", "status"])
+    with pipeline.single_run(cfg.db_path.parent / "run.lock"):
+        cli.main()
+    assert "visible" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- AUD-29: the parallax render can't hang
+
+class _Ffmpeg:
+    """A Popen stand-in: `hang` never reads its input and never exits until killed."""
+
+    def __init__(self, hang):
+        import threading
+        self.killed, self.hang = threading.Event(), hang
+        outer = self
+
+        class In:
+            def write(self, b):
+                if outer.hang:
+                    outer.killed.wait(10)
+                    raise BrokenPipeError
+
+            def close(self):
+                pass
+
+        class Err:
+            def read(self):
+                if outer.hang:
+                    outer.killed.wait(10)
+                return b""
+        self.stdin, self.stderr = In(), Err()
+
+    def kill(self):
+        self.killed.set()
+
+    def wait(self):
+        if self.hang:
+            self.killed.wait(10)
+            return -9
+        return 0
+
+
+@pytest.mark.parametrize("hang", [True, False])
+def test_a_stuck_parallax_render_is_stopped(env, monkeypatch, tmp_path, hang):
+    import numpy as np
+    from PIL import Image
+    from ytauto import media_tools
+    from ytauto.stages import render
+    cfg, _, _ = env
+    Image.new("RGB", (64, 36)).save(tmp_path / "still.jpg")
+    monkeypatch.setattr(media_tools, "TIMEOUT_S", 0.3)
+    monkeypatch.setattr(render.parallax, "cached_depth", lambda *a: None)
+    monkeypatch.setattr(render.parallax, "frames", lambda *a: (np.zeros((2, 2, 3), np.uint8) for _ in range(3)))
+    monkeypatch.setattr(render.subprocess, "Popen", lambda *a, **k: _Ffmpeg(hang))
+    if hang:
+        with pytest.raises(RuntimeError, match="did not finish"):
+            render._parallax_clip(cfg, "still.jpg", 0.1, "clip.mp4", (1.0, 1.1), None, cwd=tmp_path)
+    else:
+        render._parallax_clip(cfg, "still.jpg", 0.1, "clip.mp4", (1.0, 1.1), None, cwd=tmp_path)   # unchanged
+
+
+# ---------------------------------------------------------------- AUD-24: a failed Short upload is tried again
+
+def _scheduled_with_short(db, publish_in: timedelta):
+    vid = db.create_video(Status.SCHEDULED, pillar="p", title="t", premise="p", idea={})
+    when = (datetime.now(timezone.utc) + publish_in).strftime("%Y-%m-%dT%H:%M:%SZ")
+    db.update(vid, youtube_id="yt1", publish_at=when,
+              metadata={"short": {"file": "short.mp4", "title": "s", "hashtags": []}})
+    return vid
+
+
+def test_a_failed_short_is_uploaded_on_a_later_run_exactly_once(env, monkeypatch):
+    from ytauto import pipeline
+    cfg, db, llm = env
+    vid = _scheduled_with_short(db, timedelta(days=2))
+    calls = []
+
+    def upload_short(cfg_, short, d, full_id, publish_at, video):
+        calls.append(full_id)
+        if len(calls) == 1:
+            raise RuntimeError("HttpError 503")
+        return "short1"
+    monkeypatch.setattr(pipeline.upload, "upload_short", upload_short)
+    pipeline.run_once(cfg, db, llm, log=lambda s: None)
+    assert db.get(vid)["metadata"]["short"].get("youtube_id") is None and db.error_streak(vid, "short") == 1
+    pipeline.run_once(cfg, db, llm, log=lambda s: None)
+    assert db.get(vid)["metadata"]["short"]["youtube_id"] == "short1"
+    pipeline.run_once(cfg, db, llm, log=lambda s: None)
+    assert calls == ["yt1", "yt1"]                                     # never uploaded twice
+
+
+def test_a_short_too_late_for_its_video_is_left_to_you_once(env, monkeypatch):
+    from ytauto import pipeline
+    cfg, db, llm = env
+    vid = _scheduled_with_short(db, timedelta(minutes=10))
+    monkeypatch.setattr(pipeline.upload, "upload_short", lambda *a: pytest.fail("can't be scheduled into the past"))
+    pipeline.run_once(cfg, db, llm, log=lambda s: None)
+    pipeline.run_once(cfg, db, llm, log=lambda s: None)
+    notes = [e["note"] for e in db.events(vid) if "Short was not uploaded" in (e["note"] or "")]
+    assert len(notes) == 1 and "short.mp4" in notes[0]
+
+
+# ---------------------------------------------------------------- AUD-30: tests never write the real lessons log
+
+def test_lessons_go_to_the_configured_log_not_the_real_one(env, tmp_path):
+    import hashlib
+    from pathlib import Path
+    from ytauto.schemas import Lessons
+    from ytauto.stages import analytics
+    cfg, db, _ = env
+    real = Path(__file__).resolve().parents[1] / "docs" / "LESSONS.md"
+    before = hashlib.sha1(real.read_bytes()).hexdigest()
+    vid = db.create_video(Status.SCHEDULED, pillar="p", title="t", premise="p", idea={})
+    db.update(vid, youtube_id="yt1", publish_at="2026-11-01T15:00:00Z", metadata={})
+    db.save_metrics(vid, "7d", {"views": 120, "averageViewPercentage": 30.0})
+
+    class Writer:
+        def parse(self, **k):
+            return Lessons(lessons=["a lesson from a test"])
+    analytics.review(cfg, db, db.get(vid), Writer())
+    assert "a lesson from a test" in analytics.lessons_file().read_text(encoding="utf-8")
+    assert analytics.lessons_file() == tmp_path / "LESSONS.md"
+    assert hashlib.sha1(real.read_bytes()).hexdigest() == before

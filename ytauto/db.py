@@ -82,7 +82,7 @@ CREATE TABLE IF NOT EXISTS script_versions (
 CREATE TABLE IF NOT EXISTS metrics (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     video_id INTEGER NOT NULL REFERENCES videos(id),
-    snapshot TEXT NOT NULL,     -- 24h | 72h | 7d | 28d
+    snapshot TEXT NOT NULL,     -- analytics.SNAPSHOTS: 6h | 24h | 48h | 7d | 28d
     data TEXT NOT NULL,
     collected_at TEXT NOT NULL,
     UNIQUE(video_id, snapshot)
@@ -109,6 +109,7 @@ def now() -> str:
 
 class DB:
     def __init__(self, path: Path):
+        self.path = path   # files that belong with the database (run lock, Telegram offset) live beside it
         path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(path, timeout=30)   # another ytauto command may hold the file for a moment
         self.conn.row_factory = sqlite3.Row
@@ -128,9 +129,13 @@ class DB:
         fields.update(status=status, created_at=now(), updated_at=now())
         cols = ", ".join(fields)
         marks = ", ".join("?" * len(fields))
-        cur = self.conn.execute(f"INSERT INTO videos ({cols}) VALUES ({marks})", list(fields.values()))
-        self.conn.commit()
-        self._event(cur.lastrowid, None, status, "created")
+        try:   # the row and its "created" event together, like set_status: never a video without its history
+            cur = self.conn.execute(f"INSERT INTO videos ({cols}) VALUES ({marks})", list(fields.values()))
+            self._event(cur.lastrowid, None, status, "created", _commit=False)
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
         return cur.lastrowid
 
     def get(self, video_id: int) -> dict | None:

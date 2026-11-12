@@ -3,10 +3,16 @@ from __future__ import annotations
 
 import requests
 
-from .config import ROOT, Config, env, get_config
+from pathlib import Path
+
+from .config import Config, env, get_config
 from .db import DB, Status
 
-OFFSET_FILE = ROOT / "db" / "telegram_offset.txt"
+
+def offset_file(db: DB) -> Path:
+    """Which Telegram updates were already applied: beside the database it belongs to (db/ in production, a temp
+    folder in tests), so a test or a second database can never move the real one's offset."""
+    return Path(db.path).parent / "telegram_offset.txt"
 
 
 def _telegram(method: str, **payload) -> dict | None:
@@ -25,6 +31,16 @@ def notify(video: dict, text: str) -> None:
                   {"text": "Approve", "callback_data": f"a:{video['id']}"},
                   {"text": "Reject", "callback_data": f"r:{video['id']}"},
               ]]})
+
+
+def try_notify(video: dict, text: str) -> str:
+    """`notify`, for callers whose own work already succeeded: the message is a convenience (the CLI `status` shows
+    the same thing), so a Telegram outage is reported, not raised. Returns why it failed, or ""."""
+    try:
+        notify(video, text)
+        return ""
+    except Exception as e:   # any failure of the optional messaging channel; the caller logs the reason
+        return f"Telegram message for #{video.get('id')} not sent ({type(e).__name__}: {str(e)[:200]})"
 
 
 def approve(db: DB, video_id: int, note: str = "", cfg: Config | None = None, accept_unsourced: bool = False,
@@ -69,27 +85,31 @@ def reject(db: DB, video_id: int, note: str = "") -> None:
 
 def poll(db: DB) -> int:
     """Apply button presses since the last poll. Returns how many were applied."""
-    offset = int(OFFSET_FILE.read_text()) if OFFSET_FILE.exists() else 0
+    offsets = offset_file(db)
+    offset = int(offsets.read_text()) if offsets.exists() else 0
     res = _telegram("getUpdates", offset=offset, timeout=0, allowed_updates=["callback_query"])
     if not res:
         return 0
     applied = 0
+    offsets.parent.mkdir(parents=True, exist_ok=True)
     for update in res.get("result", []):
-        offset = update["update_id"] + 1
         q = update.get("callback_query")
-        if not q or str(q["message"]["chat"]["id"]) != env("TELEGRAM_CHAT_ID"):
-            continue   # only the configured chat may approve
-        action, vid = q["data"].split(":")
-        try:
-            if action == "a":
-                answer = f"Approved -> {approve(db, int(vid), 'telegram')}"
-            else:
-                reject(db, int(vid), "telegram")
-                answer = "Rejected"
-            applied += 1
-        except ValueError as e:
-            answer = str(e)
-        _telegram("answerCallbackQuery", callback_query_id=q["id"], text=answer[:190])
-    OFFSET_FILE.parent.mkdir(parents=True, exist_ok=True)
-    OFFSET_FILE.write_text(str(offset))
+        if q and str(q["message"]["chat"]["id"]) == env("TELEGRAM_CHAT_ID"):   # only the configured chat may approve
+            action, vid = q["data"].split(":")
+            try:
+                if action == "a":
+                    answer = f"Approved -> {approve(db, int(vid), 'telegram')}"
+                else:
+                    reject(db, int(vid), "telegram")
+                    answer = "Rejected"
+                applied += 1
+            except ValueError as e:
+                answer = str(e)
+            try:
+                _telegram("answerCallbackQuery", callback_query_id=q["id"], text=answer[:190])
+            except Exception as e:   # the press is already applied; only the acknowledgement on the phone failed
+                print(f"Telegram: couldn't acknowledge the press on #{vid} ({type(e).__name__}: {str(e)[:200]})")
+        # Saved after each update, so one that fails later in the list can't make the earlier ones apply twice.
+        offset = update["update_id"] + 1
+        offsets.write_text(str(offset))
     return applied

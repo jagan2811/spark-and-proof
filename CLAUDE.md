@@ -84,8 +84,11 @@ numbers (test counts, view counts) are history, not current state. The code and 
 - `.venv\Scripts\python -m pytest tests -q` (about 260 tests, `tests/test_pipeline.py` and `tests/test_architecture.py`).
 - Tests run with `DRY_RUN=1`, a temporary DB and media folder (`YTAUTO_DB`, `YTAUTO_MEDIA`), `StubLLM` and
   `FakeYouTube`. No test may reach Claude, YouTube or the web (`test_no_test_can_reach_youtube_or_claude`).
-- Add or update a test for every behaviour change; new tests go in `tests/test_architecture.py`. Run the full suite
-  before calling work done.
+- Add or update a test for every behaviour change; new tests go in `tests/test_architecture.py` (audit regression
+  tests: `tests/test_audit_2026_11_13.py`). Run the full suite before calling work done.
+- Known issues and their status: [docs/project-audit/ISSUE_TRACKER.md](docs/project-audit/ISSUE_TRACKER.md); the
+  order and steps to fix them: [ACTION_PLAN.md](docs/project-audit/ACTION_PLAN.md). Update a row when you fix or
+  touch an issue.
 
 ## Database rules (`db/videos.sqlite`, schema in `ytauto/db.py`)
 

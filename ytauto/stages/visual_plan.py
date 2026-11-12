@@ -289,8 +289,14 @@ def frames(clip: Path, out: Path, n: int) -> Path | None:
     for k in range(n):
         f = out.parent / f"{out.stem}_{k}.jpg"
         t = seconds * (k + 0.5) / n
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", str(clip), "-frames:v", "1", "-vf", "scale=480:-2",
-                        str(f)], capture_output=True, timeout=60)
+        # Frame files are named by line, so a remade clip reuses the names: clear the old frame first, or a failed
+        # extraction would show the judge the rejected clip's picture instead of this one's.
+        f.unlink(missing_ok=True)
+        try:
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", str(clip), "-frames:v", "1",
+                            "-vf", "scale=480:-2", str(f)], capture_output=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            continue   # a frame that can't be read counts as missing (too few frames: the clip fails the check)
         if f.exists():
             shots.append(Image.open(f).convert("RGB"))
     if len(shots) < max(2, n // 2):

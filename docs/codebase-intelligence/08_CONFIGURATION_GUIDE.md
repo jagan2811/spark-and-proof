@@ -35,8 +35,8 @@ this page covers where things live and how they behave.
 | `APPDATA` | llm.find_claude_cli | no | Locates the Claude desktop app's bundled CLI |
 
 `.env` is loaded with `load_dotenv(ROOT/.env)`, which does not override variables already set in the process.
-`.env.example` also lists `VULTR_API_KEY`, which no code reads (and which currently holds a value: see
-[09](09_TECHNICAL_DEBT_AND_RISKS.md), P0-1).
+`.env.example` also lists `VULTR_API_KEY`, which no code reads. Its committed value was blanked on 2026-11-13
+(AUD-01); a test keeps every template value empty except `DRY_RUN`.
 
 ## Dry run vs live
 

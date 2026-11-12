@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import traceback
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -295,14 +296,37 @@ def publish(cfg: Config, db: DB, video: dict) -> None:
         raise
     db.update(video["id"], youtube_id=vid, publish_at=publish_at)
     db.set_status(video["id"], Status.SCHEDULED, f"uploaded {vid}, publishes {publish_at}")
-    short = video["metadata"].get("short")
-    if short and not short.get("youtube_id"):
+    if (video["metadata"].get("short") or {}) and not video["metadata"]["short"].get("youtube_id"):
         try:   # the full video is already up, so a failed Short must not make it upload twice
-            short_id = upload.upload_short(cfg, short, cfg.video_dir(video["id"]), vid, publish_at, video)
-            db.update(video["id"], metadata=db.get(video["id"])["metadata"] | {"short": short | {"youtube_id": short_id}})
-            db.note(video["id"], f"Short uploaded {short_id}")
+            upload_pending_short(cfg, db, db.get(video["id"]))
         except Exception as e:
-            db.note(video["id"], f"Short upload failed: {type(e).__name__}: {e}"[:500])
+            db.note(video["id"], f"Short upload failed: {type(e).__name__}: {e} (tried again on the next runs while the "
+                    "video is still scheduled)"[:500])
+
+
+SHORT_CUTOFF = timedelta(minutes=30)   # closer than this to the video's publish time, a Short can't be scheduled with it
+
+
+def upload_pending_short(cfg: Config, db: DB, video: dict) -> str:
+    """Uploads the video's Short, scheduled with the video; raises on failure (the caller decides what that means).
+    `upload.upload_short` checks the publishing decision itself. Returns the Short's YouTube id."""
+    short = video["metadata"]["short"]
+    short_id = upload.upload_short(cfg, short, cfg.video_dir(video["id"]), video["youtube_id"], video["publish_at"], video)
+    db.update(video["id"], metadata=db.get(video["id"])["metadata"] | {"short": short | {"youtube_id": short_id}})
+    db.note(video["id"], f"Short uploaded {short_id}")
+    return short_id
+
+
+def short_state(video: dict, now: datetime | None = None) -> str:
+    """"retry" for a Short that failed to upload and can still go out with its video, "too_late" once the video is
+    about to publish (YouTube can't schedule into the past), "" when there is nothing to do."""
+    short = (video.get("metadata") or {}).get("short") or {}
+    if not short or short.get("youtube_id") or short.get("not_uploaded") or not video.get("youtube_id"):
+        return ""
+    when = datetime.fromisoformat(str(video.get("publish_at") or "").replace("Z", "+00:00")) if video.get("publish_at") else None
+    if when is None or when - (now or datetime.now(timezone.utc)) < SHORT_CUTOFF:
+        return "too_late"
+    return "retry"
 
 
 def _script_message(v: dict) -> str:
@@ -362,8 +386,15 @@ def run_once(cfg: Config, db: DB, llm: LLM, log: Callable[[str], None] = print) 
             db.note(v["id"], f"{label} error: {type(e).__name__}: {e}"[:500])
             traceback.print_exc()
 
-    if n := approvals.poll(db):
-        log(f"Applied {n} Telegram decision(s)")
+    def notify(v: dict, text: str) -> None:   # a message that fails must not undo or fail the stage that succeeded
+        if problem := approvals.try_notify(v, text):
+            log(problem)
+
+    try:   # Telegram is an optional channel: if it is down, every stage still runs (approve from the CLI meanwhile)
+        if n := approvals.poll(db):
+            log(f"Applied {n} Telegram decision(s)")
+    except Exception as e:
+        log(f"Telegram approvals not read this run ({type(e).__name__}: {str(e)[:200]}); the CLI approve still works")
 
     for v in db.by_status(Status.IDEA_APPROVED):
         def plan(v=v):
@@ -375,7 +406,7 @@ def run_once(cfg: Config, db: DB, llm: LLM, log: Callable[[str], None] = print) 
             path = brief_stage.save(d, b)
             problems = [f"research: {p}" for p in found["problems"]] + brief_stage.problems(b)
             db.set_status(v["id"], Status.BRIEF_READY, f"brief: {path}" + (f"; problems: {'; '.join(problems)}" if problems else ""))
-            approvals.notify(db.get(v["id"]), f"Brief #{v['id']} ready: {path}\nApprove: python -m ytauto approve {v['id']}")
+            notify(db.get(v["id"]), f"Brief #{v['id']} ready: {path}\nApprove: python -m ytauto approve {v['id']}")
             log(f"#{v['id']} brief ready" + (f" with problems: {problems}" if problems else ""))
         attempt(v, "brief", plan)
 
@@ -383,7 +414,7 @@ def run_once(cfg: Config, db: DB, llm: LLM, log: Callable[[str], None] = print) 
         def write(v=v):
             score = scorer.write_and_improve(cfg, db, llm, v)
             fresh = db.get(v["id"])
-            approvals.notify(fresh, _script_message(fresh))
+            notify(fresh, _script_message(fresh))
             log(f"#{v['id']} script scored {score} -> {fresh['status']}")
         attempt(v, "script", write)
 
@@ -391,10 +422,20 @@ def run_once(cfg: Config, db: DB, llm: LLM, log: Callable[[str], None] = print) 
         def make(v=v):
             ok = produce(cfg, db, llm, v)
             fresh = db.get(v["id"])
-            approvals.notify(fresh, _final_message(cfg, fresh) if ok else
+            notify(fresh, _final_message(cfg, fresh) if ok else
                              f"Video #{v['id']} failed the quality checklist: see {cfg.video_dir(v['id']) / 'checklist.md'}")
             log(f"#{v['id']} rendered -> {fresh['status']}")
         attempt(v, "produce", make)
+
+    # Shorts that failed to upload with their video: tried again (paused like any stage after repeated failures)
+    # while the video is still scheduled; after that, you are told once to upload short.mp4 yourself.
+    for v in db.by_status(Status.SCHEDULED):
+        if (state := short_state(v)) == "retry":
+            attempt(v, "short", lambda v=v: log(f"#{v['id']} Short uploaded {upload_pending_short(cfg, db, v)}"))
+        elif state == "too_late":
+            db.update(v["id"], metadata=v["metadata"] | {"short": v["metadata"]["short"] | {"not_uploaded": True}})
+            db.note(v["id"], f"the Short was not uploaded before the video's publish time; upload "
+                    f"{cfg.video_dir(v['id']) / v['metadata']['short'].get('file', 'short.mp4')} yourself if you want it")
 
     for v in db.by_status(Status.FINAL_APPROVED):
         attempt(v, "upload", lambda v=v: (publish(cfg, db, v), log(f"#{v['id']} scheduled")))

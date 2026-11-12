@@ -162,7 +162,8 @@ def ensure(cfg: Config, llm: LLM, script: Script, titles: list[str], d: Path, fe
     path = d / "thumbnail_plan.json"
     key = script_stage.voice_hash(script) + "|" + "|".join(titles)
     cached = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-    if cached and cached.get("key") == key and not feedback:
+    # A failed plan is saved for the report but never reused: the next call tries again (an outage is temporary).
+    if cached and cached.get("key") == key and not feedback and cached.get("status") != "error":
         return cached
     n_lines = len(script.lines())
     plan, err = scorer.attempt(cfg, "Thumbnail plan", lambda: propose(cfg, llm, script, titles, feedback),

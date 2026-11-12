@@ -23,6 +23,14 @@ is uploaded.
 
 Only one `run` works at a time. A second one exits at once and says so.
 
+While a `run` is working, commands that change a video (`approve`, `reject`, `improve`, `rebrief`, `research`, `title`,
+`retry`, `virality`, `studio`, `performance`, `credits`) refuse with a message and change nothing; run them again when
+it has finished. Read-only commands (`status`, `show`, `diagnose`, `report`) always work. While such a command works,
+a scheduled `run` that starts exits and is simply picked up by the next one.
+
+A Short that fails to upload with its video is tried again on later runs while the video is still more than 30
+minutes from publishing; after that, `show <id>` tells you to upload `short.mp4` yourself.
+
 ## When a step stops
 
 | Status | Meaning | What to do |

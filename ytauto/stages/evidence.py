@@ -25,7 +25,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from ..config import Config
-from ..media_tools import measure_loudness, probe
+from ..media_tools import TIMEOUT_S, measure_loudness, probe
 from ..schemas import Script
 
 OPENING_MARKS = (0.5, 1.5, 3.0, 5.0, 8.0)
@@ -53,8 +53,12 @@ def settings(cfg: Config) -> dict:
 
 
 def _ff(args: list[str]) -> subprocess.CompletedProcess:
-    """ffmpeg/ffprobe without raising: callers check the exit code and say what failed."""
-    return subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    """ffmpeg/ffprobe without raising: callers check the exit code and say what failed (a hang is a failure too)."""
+    try:
+        return subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(args, -1, "", f"{args[0]} did not finish within {TIMEOUT_S // 60} minutes")
 
 
 def fresh_dir(d: Path, tag: str) -> Path:
@@ -294,8 +298,11 @@ def transcribe(video: Path, cfg: Config) -> list[dict]:
         raise TranscriptUnavailable("speech recognition is not installed (pip install faster-whisper)") from e
     # Decode with ffmpeg (16 kHz mono float) rather than faster-whisper's own PyAV decoder, which breaks across
     # PyAV releases; checked like every other extraction.
-    proc = subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-map", "0:a:0", "-ac", "1", "-ar", "16000",
-                           "-f", "f32le", "-"], capture_output=True)
+    try:
+        proc = subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-map", "0:a:0", "-ac", "1", "-ar", "16000",
+                               "-f", "f32le", "-"], capture_output=True, timeout=TIMEOUT_S)
+    except subprocess.TimeoutExpired as e:
+        raise EvidenceError(f"audio for transcription was not decoded within {TIMEOUT_S // 60} minutes") from e
     if proc.returncode != 0 or not proc.stdout:
         raise EvidenceError(f"audio for transcription could not be decoded: {proc.stderr.decode(errors='replace')[-200:]}")
     try:
