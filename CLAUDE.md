@@ -8,8 +8,17 @@ advances every video one stage and exits. Three human checkpoints (idea/brief, s
 
 ## Where to look (read these instead of re-deriving)
 
+Start with [AI_CONTEXT.md](AI_CONTEXT.md) (the map). The full codebase analysis is in
+[docs/codebase-intelligence/](docs/codebase-intelligence/01_PROJECT_OVERVIEW.md): structure, architecture diagram,
+traced workflows with sequence diagrams, database, integrations, dependency map, configuration, risks (P0-P3) and
+decisions/pitfalls for AI sessions.
+
 | Need | Read |
 |---|---|
+| Which file owns a feature; how to run things; files not to touch | [AI_CONTEXT.md](AI_CONTEXT.md) |
+| Every workflow traced (trigger → calls → tables → files → failures) | [04_EXECUTION_FLOWS.md](docs/codebase-intelligence/04_EXECUTION_FLOWS.md) |
+| Callers, import cycles (kept lazy on purpose), shared utilities | [07_DEPENDENCY_MAP.md](docs/codebase-intelligence/07_DEPENDENCY_MAP.md) |
+| Known risks and debt | [09_TECHNICAL_DEBT_AND_RISKS.md](docs/codebase-intelligence/09_TECHNICAL_DEBT_AND_RISKS.md) |
 | Module ownership, status diagram, script loop, produce steps, defect → repair map, failure handling, data | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Commands, what to do at each stopped status, limit settings | [WORKFLOW.md](WORKFLOW.md) |
 | Setup, going live (keys, OAuth, voice, visuals), per-stage overview | [README.md](README.md) |
@@ -34,10 +43,11 @@ numbers (test counts, view counts) are history, not current state. The code and 
 ## Development
 
 - Run from the repo root with the project venv: `.venv\Scripts\python -m ytauto <command>`. Needs ffmpeg on PATH.
-- `DRY_RUN` is on unless `.env` says `DRY_RUN=0` (`config.get_config`). Dry runs use canned Claude output, a
-  placeholder voice, title cards, and write `upload_plan.json` instead of uploading. Never set `DRY_RUN=0` or run a
-  live command (`run`, `ideas`, `research`, `improve`, `virality`, `auth-youtube`, `studio`) unless the user asks:
-  live runs spend Claude usage, YouTube quota and act on the real channel.
+- `DRY_RUN` is on unless `.env` says `DRY_RUN=0` (`config.get_config`). **This checkout's `.env` says `DRY_RUN=0`.**
+  Dry runs use canned Claude output, a placeholder voice, title cards, and write `upload_plan.json` instead of
+  uploading. Never run a live command (`run`, `ideas`, `research`, `rebrief`, `improve`, `virality`, `performance`,
+  `auth-youtube`, `studio`) unless the user asks: live runs spend Claude usage, YouTube quota and act on the real
+  channel. To experiment, set `DRY_RUN=1` and point `YTAUTO_DB`/`YTAUTO_MEDIA` at a temporary folder.
 - Docs written earlier use `D:\Youtube\...` paths. This checkout is `D:\Youtube_v2`; `D:\Youtube` is a separate
   checkout. Substitute the repo root you are working in.
 - Tunables live in `config/settings.yaml` (limits, models, render), `config/niche.yaml` (brand, format, pillars,
@@ -46,10 +56,15 @@ numbers (test counts, view counts) are history, not current state. The code and 
 ## Before changing code
 
 1. If `graphify-out/graph.json` exists, follow the graphify rules below; otherwise grep for every caller of what you
-   change (`ytauto/`, `tests/`) and read the owning row in ARCHITECTURE.md's module table.
+   change (`ytauto/`, `tests/`) and read the owning rows in AI_CONTEXT.md and 07_DEPENDENCY_MAP.md.
 2. Check whether the behaviour is pinned by a doc the code parses (table above) or by a test in `tests/`.
-3. Check which caches depend on it (ARCHITECTURE.md "Produce": `timings.script_sha`, `_review/*.json`) so a change
-   does not silently reuse stale output.
+3. Check which caches and hashes depend on it (`script.voice_hash`, render id, checklist version, approval
+   fingerprint, `_review/*.json`) so a change neither silently reuses stale output nor voids existing approvals.
+4. For a DB column, JSON key, CLI command or stage function: find every reader and writer first; keep backward
+   compatibility with existing rows and media folders (legacy `NEEDS_HUMAN`, scripts without line ids).
+5. Preserve business logic unless the user asks for a change; reuse existing utilities instead of adding a second
+   implementation; never claim something works without running it.
+6. Don't commit or rewrite uncommitted work you didn't make (check `git status` first).
 
 ## Conventions the code follows (keep them)
 
@@ -93,6 +108,8 @@ numbers (test counts, view counts) are history, not current state. The code and 
 
 - Behaviour change → update the owning doc (ARCHITECTURE for design, WORKFLOW for commands/settings, README for
   setup) and add a dated CHANGELOG entry. Changed defaults go in CHANGELOG's table.
+- Architecture, flow, schema, dependency or config change → update the matching file in
+  `docs/codebase-intelligence/` and, if a file's role changed, AI_CONTEXT.md. Fixed risks: mark them in 09.
 - Don't rewrite dated reports; add a new dated section or file instead.
 - Keep this file short: link to the doc that owns a topic instead of copying it here.
 
