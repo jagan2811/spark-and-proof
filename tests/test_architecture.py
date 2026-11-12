@@ -1140,3 +1140,16 @@ def test_collect_runs_end_to_end_and_reads_the_real_publish_time(env, monkeypatc
     due = {n for n, h in analytics.SNAPSHOTS.items() if age >= h}               # measured from the real publish time
     assert analytics.collect(live, db) == len(due) and due
     assert db.get(vid)["publish_at"] == "2026-11-01T15:00:00Z" and set(db.metrics(vid)) == due
+
+
+def test_rebrief_plans_around_the_chosen_story_and_keeps_the_old_brief(env, monkeypatch):
+    from ytauto.stages import brief
+    cfg, db, _ = env
+    seen = []
+
+    class Planner:
+        def parse(self, *, prompt, fake, **k):
+            seen.append(prompt)
+            return fake()
+    b = brief.make(cfg, Planner(), {"title": "t", "premise": "p", "pillar": "how_it_works", "idea": {}}, story="The Evidence Court")
+    assert "THE STORY IS CHOSEN: The Evidence Court" in seen[0] and b.chosen_concept == 0

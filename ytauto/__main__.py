@@ -37,6 +37,9 @@ def main() -> None:
     im.add_argument("--rounds", type=int, default=3)
     im.add_argument("--patience", type=int, default=2, help="rejected rewrites in a row before stopping")
     im.add_argument("--force", action="store_true", help="go past scoring.max_total_rewrites for this video")
+    rb = sub.add_parser("rebrief", help="plan a video's brief again around the story you choose (research is reused)")
+    rb.add_argument("id", type=int)
+    rb.add_argument("--story", required=True, help='the story concept, e.g. "The Evidence Court: each theory on trial"')
     rs = sub.add_parser("research", help="(re)do a video's web research; the fact check uses it from then on")
     rs.add_argument("id", type=int)
     tl = sub.add_parser("title", help="lock a video's title (kept through rewrites; first title option)")
@@ -122,6 +125,25 @@ def main() -> None:
                                          patience=args.patience, attempts=args.rounds, force=args.force)
         fresh = db.get(args.id)
         print(f"#{args.id} quality {score} -> {fresh['status']} (review: {cfg.video_dir(args.id) / 'script_review.md'})")
+    elif args.cmd == "rebrief":
+        import shutil
+        from .stages import analytics as an, brief as brief_stage, research
+        v = db.get(args.id)
+        if not v or v["status"] not in (Status.BRIEF_READY, Status.IDEA_APPROVED):
+            raise SystemExit(f"Video {args.id} is {v and v['status']}: rebrief works before the brief is approved")
+        d = cfg.video_dir(args.id)
+        (d / "_review").mkdir(parents=True, exist_ok=True)
+        if (d / "brief.json").exists():   # the earlier brief is kept, never overwritten
+            n = len(list((d / "_review").glob("brief_before_rebrief_*.json"))) + 1
+            shutil.copyfile(d / "brief.json", d / "_review" / f"brief_before_rebrief_{n}.json")
+        llm = LLM(cfg)
+        found = research.ensure(cfg, llm, v, d)
+        b = brief_stage.make(cfg, llm, v, an.lessons_for_writer(cfg, db), found["text"], args.story)
+        path = brief_stage.save(d, b)
+        problems = brief_stage.problems(b)
+        db.set_status(args.id, Status.BRIEF_READY, f"brief planned again around: {args.story[:120]}"
+                      + (f"; problems: {'; '.join(problems)}" if problems else ""))
+        print(f"#{args.id} brief: {path}" + (f"\n  problems: {problems}" if problems else ""))
     elif args.cmd == "research":
         from .stages import research
         v = db.get(args.id)

@@ -1706,7 +1706,7 @@ def test_duplicate_topics_are_caught():
 def test_hook_matches_the_narration_pace(env):
     cfg, _, _ = env
     w = niche_mod.word_targets(cfg)
-    assert (w["hook_target"], w["hook_max"], w["min"], w["target"], w["max"]) == (36, 40, 1740, 2030, 2610)
+    assert (w["hook_target"], w["hook_max"], w["min"], w["target"], w["max"]) == (36, 40, 1450, 2030, 2610)   # 10-14-18 minutes at 145 wpm
     raw = niche_mod.normalize(_niche_raw())
     raw["format"]["hook_max_words"] = 45
     assert any("hook_max_words 45" in p for p in niche_mod.problems(raw))

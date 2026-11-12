@@ -17,8 +17,10 @@ HOOK_SCORES = ("curiosity", "clarity", "originality", "relevance")
 BEATS = ", ".join(niche.FRAMEWORK)
 
 
-def make(cfg: Config, llm: LLM, video: dict, lessons: str = "", research: str = "") -> Brief:
-    """`research` is the web research (research.py): cite its sources by URL; what it lists as not found stays out."""
+def make(cfg: Config, llm: LLM, video: dict, lessons: str = "", research: str = "", story: str = "") -> Brief:
+    """`research` is the web research (research.py): cite its sources by URL; what it lists as not found stays out.
+    `story` is your choice of story concept (rebrief): it becomes the chosen concept, and the hooks and outline are
+    planned for it."""
     idea = video.get("idea") or {}
     prompt = (
         "Plan a YouTube video before it is written. Return:\n"
@@ -50,7 +52,9 @@ def make(cfg: Config, llm: LLM, video: dict, lessons: str = "", research: str = 
            if research else "\nNo web research is available for this video: every claim the signals below don't support "
                             "is needs_human.\n")
         + f"\nWhy the idea was chosen (YouTube videos on the subject):\n{json.dumps(idea.get('signals', []), indent=1)}"
-        + (f"\n\n{lessons}" if lessons else ""))
+        + (f"\n\n{lessons}" if lessons else "")
+        + (f"\n\nTHE STORY IS CHOSEN: {story}. Make it concepts[0] and chosen_concept 0, and plan the hooks and the "
+           "outline for this story; the other two concepts are alternatives only." if story else ""))
     brief = llm.parse(system="You plan evidence-based science videos. Accuracy comes before suspense.", prompt=prompt,
                       schema=Brief, effort=cfg.settings["llm"]["writer_effort"], fake=lambda: _fake(video))
     brief.chosen_concept = min(max(brief.chosen_concept, 0), len(brief.concepts) - 1)

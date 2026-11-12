@@ -162,7 +162,7 @@ storytelling:
 # ---------------------------------------------------------------- format and narration
 format:
   target_minutes: 14
-  min_minutes: 12
+  min_minutes: 10
   max_minutes: 18
   words_per_minute: 145        # Kokoro bm_george incl. pauses; the measured pace of recorded videos replaces it once known
   hook_target_seconds: 15
