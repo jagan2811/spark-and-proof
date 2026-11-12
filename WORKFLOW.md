@@ -38,17 +38,21 @@ Only one `run` works at a time. A second one exits at once and says so.
 
 | Command | Use |
 |---|---|
+| `ideas` | Research outliers and propose ideas with a topic score |
 | `run` | Advance every video one stage |
 | `status` | List videos and their status, with what each waiting one needs from you |
 | `show <id>` | The script, scores, QA report and history of one video |
-| `approve <id> [--title N] [--thumb N] [--accept-unsourced]` | Pass the current checkpoint. A brief with claims that have no URL or DOI needs `--accept-unsourced` |
-| `reject <id> [note]` | Drop a video |
-| `improve <id> [--rounds N] [--patience N] [--force]` | More rewrite rounds on a script not yet approved. Stops at `scoring.max_total_rewrites` for the video unless `--force` |
+| `approve <id> [--title N] [--thumb N] [--accept-unsourced] [--accept-unevaluated]` | Pass the current checkpoint. A brief with claims that have no URL or DOI needs `--accept-unsourced`; an `EVALUATION_FAILED` script needs `--accept-unevaluated` |
+| `reject <id> [--note "..."]` | Drop a video |
+| `improve <id> [--rounds N] [--patience N] [--force]` | More rewrite rounds on a script not yet approved (defaults: 3 rounds, patience 2). Stops at `scoring.max_total_rewrites` for the video unless `--force` |
+| `rebrief <id> --story "..."` | Plan the brief again around the story concept you choose, before the brief is approved. Research is reused; the old brief is kept in `_review/brief_before_rebrief_<n>.json` |
 | `research <id>` | Redo a video's web research. The script's fact check uses it from then on (`improve <id>` to re-check) |
 | `title <id> "<title>"` | Lock a title; it survives every rewrite |
 | `retry <id>` | Re-render a `QA_FAILED` video, or resume a paused stage |
 | `virality <id>` | Rescore the finished video |
 | `performance <id>` | Post-publish review from YouTube analytics |
+| `studio <id> --impressions N --ctr X` | Record Studio's lifetime impressions and CTR (the API doesn't give them); see docs/ANALYTICS_FEEDBACK.md |
+| `diagnose` | Funnel diagnosis of every published video from its latest analytics |
 | `report` | Performance digest and rubric calibration |
 | `auth-youtube` | Sign in to YouTube (opens a browser; needed again when the token is revoked) |
 

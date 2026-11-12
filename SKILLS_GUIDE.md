@@ -72,7 +72,7 @@ uploads a week, not seven. For a faceless pipeline, "hours" means your review ti
 ### 3. Write or improve the script: `/yt-script`
 
 The pipeline writes scripts automatically (`python -m ytauto run`). Use `/yt-script` to:
-- get extra hook options for a script the pipeline scored low (status `NEEDS_HUMAN`),
+- get extra hook options for a script the pipeline scored low (status `SCRIPT_NEEDS_REVIEW`),
 - or write a script by hand for an idea you care about.
 
 ```text

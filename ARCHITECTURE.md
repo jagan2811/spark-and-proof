@@ -42,7 +42,7 @@ ideas ──► IDEA_PROPOSED ──you──► IDEA_APPROVED ──► researc
 | Virality and gates | `stages/virality.py` | the pre-publish checklist, the eight mandatory gates |
 | Publishing rule | `publishing.py` | the one decision function, the approval fingerprint, the render record |
 | Upload | `stages/upload.py` | video, thumbnail, captions, Short; resumable step by step |
-| Analytics | `stages/analytics.py` | snapshots at 24h, 72h, 7d, 28d; lessons for the writer |
+| Analytics | `stages/analytics.py` | snapshots at 6h, 24h, 48h, 7d, 28d (`analytics.SNAPSHOTS`); funnel diagnosis; lessons for the writer |
 | Claude access | `llm.py` | one `parse` call with a schema; Claude Code CLI or API; call log |
 
 ## Web research

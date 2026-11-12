@@ -5,7 +5,7 @@
 Automates a narrated Education & Science explainer channel from research to scheduled upload, with three human checkpoints. Pillars: how it works, science breakthroughs, space and Earth, AI and the future (see `config/niche.yaml`).
 
 ```
-ideas ──► [1 approve idea] ──► brief ──► [approve brief] ──► script ─► score ─► improve loop ──► [2 approve script]
+ideas ──► [1 approve idea] ──► web research ──► brief ──► [approve brief] ──► script ─► score ─► improve loop ──► [2 approve script]
       ──► voice ─► captions ─► storyboard ─► visuals ─► render ─► QA ─► metadata + thumbnails
       ──► [3 approve video, pick title/thumbnail] ──► upload (private, scheduled) ──► analytics ──► report
 ```
@@ -19,7 +19,7 @@ Each video is a row in `db/videos.sqlite` moving through statuses. `python -m yt
 | Brief | `ytauto/stages/brief.py` | One Claude call after the idea is approved: every claim with its source and a status (supported, uncertain, needs a human), 3 concepts and at least 3 hooks scored, and an outline of beats. Saved as `media/<id>/brief.md` and `brief.json`; the video waits at BRIEF_READY until `python -m ytauto approve <id>` |
 | Script | `ytauto/stages/script.py` | Claude (`claude-opus-5-5`, effort high), structured output, written from the approved brief and the measured lessons of earlier videos |
 | Score + improve | `ytauto/stages/scorer.py` | Two separate scores: **script quality** (the 8-criterion rubric in `config/scoring_rubric.yaml`, judged by Claude in `scoring.judge_runs` independent runs, averaged, with a tie-break run when they disagree) and **topic potential** (from research data only, shown but never counted). Code checks are split into mandatory rules (structure, narration, visual notes, outro, sources: always block) and editorial rules in `scoring.rules` (block only if listed in `scoring.blocking_rules`). Every claim in the narration, on-screen text, title and thumbnail is mapped to evidence (VERIFIED, PARTIALLY_VERIFIED, UNSUPPORTED, CONTRADICTED, NEEDS_HUMAN_REVIEW); each 15-30 s segment is scored on ten retention signals; the title and thumbnail are reviewed together. An AI check that fails is retried, then sends the script to you: it never counts as a pass. Rewrites follow a priority order (structure, facts, hook, story, curiosity ...), touch only the sections named, and are kept only if they are safe and better. `scorer.approval()` is the one rule for SCRIPT_READY. Report: `media/<id>/script_review.md`; log: `media/<id>/_review/script_log.jsonl` |
-| Voice | `ytauto/stages/voice.py` | ElevenLabs with word timestamps |
+| Voice | `ytauto/stages/voice.py` | Kokoro by default (local, voice `bm_george`), one synthesis per line with measured timings; ElevenLabs optional (`voice.provider`) |
 | Captions | `ytauto/stages/captions.py` | SRT from word timings; chapters from section starts |
 | Visuals | `ytauto/stages/assets.py` | Each line uses the first that exists: an explainer graphic, the line's AI clip (`media/<id>/ai_clips/line_NNN.mp4`), a relevant Pixabay video reviewed by Claude. A line with none stops the run, with Flow prompts in `ai_clips/NEEDED.md`; `approve` resumes it. No stock photos, and no NASA or Commons (`assets.prefer: video_only`, `assets.extra_sources: []`). On-screen labels (glass pill, Material icon, highlighted word) are drawn with Pillow |
 | Render | `ytauto/stages/render.py` | ffmpeg: a shot every 5 seconds or less, optional 3D motion on stills, off by default (`render.parallax`; a local depth model, Depth Anything V2 Small, in `models/depth/`: download it from huggingface.co/onnx-community/depth-anything-v2-small, file onnx/model.onnx, saved as depth_anything_v2_small.onnx), labels that slide and fade in, music ducked under the voice, loudness at -14 LUFS (captions ship as captions.srt, not burned in) |
@@ -78,7 +78,7 @@ You need ffmpeg on your PATH.
     - It runs at about 2× real time on a CPU, so a 14-minute narration takes about 7 minutes.
 
     **`elevenlabs`: paid, more expressive.** Set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID`. The free plan doesn't allow commercial use.
-5. **Visuals:** set `PIXABAY_API_KEY` (free: sign up at pixabay.com, then open pixabay.com/api/docs). Pexels also works (`assets.provider: pexels`), but it paused new keys in Oct 2026. Stock clips are used by default (`assets.prefer: video`; downloads are cached in `media/_stock`), and credits are added to the description automatically.
+5. **Visuals:** set `PIXABAY_API_KEY` (free: sign up at pixabay.com, then open pixabay.com/api/docs). Pexels also works (`assets.provider: pexels`), but it paused new keys in Oct 2026. Stock clips only, never photos, by default (`assets.prefer: video_only`; downloads are cached in `media/_stock`), and credits are added to the description automatically.
 6. **Music (optional):** put licensed tracks in `assets/music/`. The YouTube Audio Library is free.
 7. **Approvals on your phone (optional):** create a bot with @BotFather and set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Each checkpoint then sends Approve / Reject buttons.
 8. Set `DRY_RUN=0`.
@@ -113,4 +113,4 @@ The scheduled task needs `D:\Youtube` as its working directory. Wrap the command
 
 ## Statuses
 
-`IDEA_PROPOSED` → `IDEA_APPROVED` → `SCRIPT_READY` (or `NEEDS_HUMAN`) → `SCRIPT_APPROVED` → `READY_FOR_REVIEW` (or `QA_FAILED`) → `FINAL_APPROVED` → `SCHEDULED`. `REJECTED` can happen at any checkpoint.
+`IDEA_PROPOSED` → `IDEA_APPROVED` → `BRIEF_READY` → `BRIEF_APPROVED` → `SCRIPT_READY` (or `SCRIPT_NEEDS_REVIEW` / `EVALUATION_FAILED`) → `SCRIPT_APPROVED` (or `CLIPS_NEEDED` while Flow clips are missing) → `READY_FOR_REVIEW` (or `QA_FAILED`) → `FINAL_APPROVED` → `SCHEDULED`. `REJECTED` can happen at any checkpoint. `NEEDS_HUMAN` remains only for videos from before 2026-11-11. What to do at each stopped status: [WORKFLOW.md](WORKFLOW.md); the full list is `ytauto/db.py` `Status`.

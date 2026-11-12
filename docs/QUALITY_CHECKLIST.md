@@ -13,8 +13,8 @@ video, **judge** = the script judge's score.
 
 | ID | Requirement | Check | From your feedback |
 |---|---|---|---|
-| S1 | "The Spark" opens the video in at most 45 words and asks a question the video answers | auto | Hook trimmed for video #1 |
-| S2 | Told as a story: real stakes, open loops paid off later, every section ends on a hook into the next, short/long sentence rhythm. Script score at least the threshold (68) | judge | "Suspenseful and curiosity-driven… make it difficult to stop watching" |
+| S1 | "The Spark" opens the video in at most `format.hook_max_words` (40) words and asks a question the video answers | auto | Hook trimmed for video #1 |
+| S2 | Told as a story: real stakes, open loops paid off later, every section ends on a hook into the next, short/long sentence rhythm. Script score at least `scoring.script_threshold` (70) | judge | "Suspenseful and curiosity-driven… make it difficult to stop watching" |
 | S3 | "The Proof" closes the story with named sources; at least 3 sources listed; channel outro is the last line | auto | Channel format |
 
 ## Narration and delivery
@@ -37,7 +37,7 @@ video, **judge** = the script judge's score.
 
 | ID | Requirement | Check | From your feedback |
 |---|---|---|---|
-| P1 | 1920×1080; length within the channel's target range (14 min, 75–130%) and in sync with the voice | auto | Channel format |
+| P1 | 1920×1080; length within the channel's range (`niche.yaml` format: 10–18 min, target 14; intro and outro allowed for) and in sync with the voice | auto | Channel format |
 | P2 | No burned-in subtitles; captions ship separately as captions.srt | auto + vision | "Remove the subtitle… the text on video" |
 | P3 | Every shot shows what the narration is about (or a clear visual metaphor for it). A line with no footage of its own borrows footage from nearby lines of its section, the previous take, or general b-roll of the subject; at most 5% of shots may be such fallbacks that miss their line | vision | Off-topic clips (turtle, cathedral, lantern…) |
 | P4 | No product cut-outs, white or transparent backgrounds, or glitched/striped pictures | auto + vision | Fire-truck smear, white-background pump, striped hand pump |
@@ -75,4 +75,4 @@ video, **judge** = the script judge's score.
 
 ## When the checks run
 
-Before the render, on the planned shots: every item except A1, A2, A3, P1 and F1 (they need the finished file), the Virality Score, and the gates except the two about the finished file. A failure there stops the run, or starts the one automatic script revision, before any render time is spent. After the render, the full list runs again on the finished video.
+Before the render, on the planned shots: every item except A1, A2, A3, P1 and F1 (they need the finished file), the Virality Score, and the gates except the two about the finished file. A failure there stops the run before any render time is spent. An approved script is not rewritten automatically (`virality.auto_revise_rounds: 0`); it comes back to you. After the render, the full list runs again on the finished video.

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-12
+
+- **10-minute videos are allowed**: `niche.yaml` `format.min_minutes` 12 to 10. The quality audit asks for flat
+  stretches to be cut, and the 12-minute floor rejected the result (video #4's rewrite came in at 11.2 minutes). The
+  14-minute target is unchanged.
+- **`rebrief <id> --story "..."`** plans a brief again around a chosen story concept, before the brief is approved.
+  The research is reused and the earlier brief is kept in `_review/brief_before_rebrief_<n>.json`.
+- **Fixed:** `analytics.collect` used a variable before it was set; an end-to-end collect test now covers it.
+- **Docs:** CLAUDE.md rewritten as the Claude Code entry point (doc map, conventions, testing, database and security
+  rules); README, ARCHITECTURE, WORKFLOW, QUALITY_CHECKLIST and SKILLS_GUIDE corrected to match the code (statuses,
+  analytics snapshot times, CLI commands, voice and footage defaults, checklist thresholds).
+
 ## 2026-11-11: architecture audit
 
 A backup of the code, config and database from before these changes is in `backups/`.
