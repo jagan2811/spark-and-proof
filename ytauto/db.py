@@ -19,6 +19,7 @@ class Status:
     READY_FOR_REVIEW = "READY_FOR_REVIEW"    # QA passed, waiting for checkpoint 3
     FINAL_APPROVED = "FINAL_APPROVED"
     SCHEDULED = "SCHEDULED"                  # uploaded private with publish_at
+    PUBLISHED = "PUBLISHED"                  # YouTube shows it public (checked by analytics; set early if made public by hand)
     SCRIPT_NEEDS_REVIEW = "SCRIPT_NEEDS_REVIEW"   # the rewrite loop stopped below the bar: read script_review.md
     EVALUATION_FAILED = "EVALUATION_FAILED"       # a judge, fact check or audit could not finish: nothing was scored
     CLIPS_NEEDED = "CLIPS_NEEDED"                 # lines without usable footage: make them from ai_clips/NEEDED.md
@@ -35,6 +36,10 @@ class Status:
         NEEDS_HUMAN: SCRIPT_APPROVED,
         READY_FOR_REVIEW: FINAL_APPROVED,
     }
+
+
+# On YouTube, public or not yet: what analytics, the pillar mix and the reports read.
+UPLOADED = (Status.SCHEDULED, Status.PUBLISHED)
 
 
 # Statuses that wait for you, with what to do (shown by `status`).
@@ -141,8 +146,9 @@ class DB:
     def get(self, video_id: int) -> dict | None:
         return self._decode(self.conn.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone())
 
-    def by_status(self, status: str) -> list[dict]:
-        rows = self.conn.execute("SELECT * FROM videos WHERE status = ? ORDER BY id", (status,)).fetchall()
+    def by_status(self, *statuses: str) -> list[dict]:
+        marks = ", ".join("?" * len(statuses))
+        rows = self.conn.execute(f"SELECT * FROM videos WHERE status IN ({marks}) ORDER BY id", statuses).fetchall()
         return [self._decode(r) for r in rows]
 
     def all(self) -> list[dict]:

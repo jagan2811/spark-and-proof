@@ -18,7 +18,7 @@ ideas ──► IDEA_PROPOSED ──you──► IDEA_APPROVED ──► researc
             ├──► SCRIPT_NEEDS_REVIEW ──you (approve/improve)─┘            ▼               you
             └──► EVALUATION_FAILED ──you (improve)                    CLIPS_NEEDED ──you (make clips, approve)──► produce
                                                                       QA_FAILED            ▼
-                                                                   (retry <id>)     FINAL_APPROVED ──► upload ──► SCHEDULED
+                                                                   (retry <id>)     FINAL_APPROVED ──► upload ──► SCHEDULED ──► PUBLISHED
 ```
 
 ## Modules and what each owns

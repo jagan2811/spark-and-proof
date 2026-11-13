@@ -12,7 +12,7 @@ from typing import Callable
 
 from . import approvals, niche, publishing, quota
 from .config import Config
-from .db import DB, Status
+from .db import DB, UPLOADED, Status
 from .llm import LLM
 from .schemas import Script
 from .stages import analytics, assets, captions, graphics, metadata, qa, render, review, scorer, shorts, upload, virality, voice
@@ -438,7 +438,7 @@ def run_once(cfg: Config, db: DB, llm: LLM, log: Callable[[str], None] = print) 
 
     # Shorts that failed to upload with their video: tried again (paused like any stage after repeated failures)
     # while the video is still scheduled; after that, you are told once to upload short.mp4 yourself.
-    for v in db.by_status(Status.SCHEDULED):
+    for v in db.by_status(*UPLOADED):
         if (state := short_state(v)) == "retry":
             attempt(v, "short", lambda v=v: log(f"#{v['id']} Short uploaded {upload_pending_short(cfg, db, v)}"), youtube=True)
         elif state == "too_late":

@@ -8,7 +8,7 @@ import sys
 
 from . import approvals, pipeline, quota
 from .config import get_config
-from .db import DB, WAITING, Status
+from .db import DB, UPLOADED, WAITING, Status
 from .llm import LLM
 from .stages import analytics, ideas
 
@@ -222,7 +222,7 @@ def _dispatch(args: argparse.Namespace, cfg, db: DB) -> None:
         db.note(args.id, f"Studio numbers recorded: {args.impressions:,} impressions, {args.ctr}% CTR")
         print(f"#{args.id}: recorded {args.impressions:,} impressions at {args.ctr}% CTR")
     elif args.cmd == "diagnose":
-        for v in db.by_status(Status.SCHEDULED):
+        for v in db.by_status(*UPLOADED):
             snaps = db.metrics(v["id"])
             latest = next((snaps[k] for k in reversed(list(analytics.SNAPSHOTS)) if k in snaps), None)
             dx = analytics.diagnose(v, latest, (v.get("metadata") or {}).get("studio"))

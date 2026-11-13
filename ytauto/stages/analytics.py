@@ -8,8 +8,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
 
+from .. import quota
 from ..config import ROOT, Config
-from ..db import DB, Status
+from ..db import DB, UPLOADED, Status
 from ..llm import LLM
 from ..schemas import Lessons
 
@@ -78,22 +79,33 @@ def collect(cfg: Config, db: DB, llm: LLM | None = None) -> int:
     from ..youtube_auth import analytics, youtube
 
     api, yt, saved, now = None, None, 0, datetime.now(timezone.utc)
-    for v in db.by_status(Status.SCHEDULED):
+    blocked = quota.blocked_until()   # Data API out of quota: no publicity checks or live counts this run
+    for v in db.by_status(*UPLOADED):
         if not v["youtube_id"] or not v["publish_at"]:
             continue
         published = datetime.fromisoformat(v["publish_at"].replace("Z", "+00:00"))
         have = db.metrics(v["id"])
-        if published > now or not have:   # made public by hand, early or late? check once before measuring (1 quota unit)
+        if v["status"] == Status.SCHEDULED:
+            # Until YouTube shows it public (on schedule, or early/late by hand in Studio): one check a run, 1 quota
+            # unit. A video that isn't public yet has nothing to measure, and a snapshot taken now would never be
+            # retaken once it is.
+            if blocked:
+                continue
             yt = yt or youtube()
-            published = actual_publish(db, v, yt) or published
+            if (public_at := actual_publish(db, v, yt)) is None:
+                continue
+            published = public_at
+            db.set_status(v["id"], Status.PUBLISHED, f"public on YouTube since {public_at:%Y-%m-%d %H:%M} UTC")
         due = [n for n, hours in SNAPSHOTS.items() if n not in have and (now - published).total_seconds() >= hours * 3600]
         for name in due:
-            api, yt = api or analytics(), yt or youtube()
+            api = api or analytics()
+            if not blocked:
+                yt = yt or youtube()
             # Collected late (the PC was off, runs paused): measure the window up to the snapshot's own age, so a
             # "24h" row never holds a week of data, and leave out today's live counts, which belong to now.
             at = published + timedelta(hours=SNAPSHOTS[name])
             late = (now - at).total_seconds() > LATE_AFTER_HOURS * 3600
-            data = fetch(api, v["youtube_id"], published, at if late else now, None if late else yt)
+            data = fetch(api, v["youtube_id"], published, at if late else now, None if late or blocked else yt)
             db.save_metrics(v["id"], name, data | {"collected_late": late, "window_end": at.isoformat(timespec="seconds")})
             saved += 1
         if due:
@@ -102,15 +114,20 @@ def collect(cfg: Config, db: DB, llm: LLM | None = None) -> int:
 
 
 def actual_publish(db: DB, v: dict, yt) -> datetime | None:
-    """When a scheduled video was in fact made public early (in YouTube Studio), that time, saved as its publish_at
-    so snapshots count from it. None while it is still private."""
+    """When YouTube made the video public, or None while it is still private. If that differs from the scheduled
+    time by more than 5 minutes (made public by hand in Studio, early or late), it is saved as its publish_at so
+    snapshots count from when it really went out."""
     items = yt.videos().list(part="status,snippet", id=v["youtube_id"]).execute().get("items") or []
     if not items or items[0].get("status", {}).get("privacyStatus") != "public":
         return None
     when = items[0]["snippet"]["publishedAt"]
-    db.update(v["id"], publish_at=when)
-    db.note(v["id"], f"made public early: publish time set to {when} (was scheduled for {v['publish_at']})")
-    return datetime.fromisoformat(when.replace("Z", "+00:00"))
+    at = datetime.fromisoformat(when.replace("Z", "+00:00"))
+    scheduled = datetime.fromisoformat(v["publish_at"].replace("Z", "+00:00")) if v.get("publish_at") else None
+    if scheduled is None or abs((at - scheduled).total_seconds()) > 300:
+        db.update(v["id"], publish_at=when)
+        word = "" if scheduled is None else " early" if at < scheduled else " late"
+        db.note(v["id"], f"made public{word}: publish time set to {when} (was scheduled for {v['publish_at']})")
+    return at
 
 
 # ---------------------------------------------------------------- funnel diagnosis
@@ -212,7 +229,7 @@ def performance_patterns(cfg: Config, db: DB) -> list[dict]:
     subscribers, traffic sources when collected). Measured results, never predictions; text alone can't predict views."""
     from ..schemas import Script
     rows = []
-    for v in db.by_status(Status.SCHEDULED):
+    for v in db.by_status(*UPLOADED):
         snaps = db.metrics(v["id"])
         name = next((k for k in reversed(list(SNAPSHOTS)) if k in snaps), None)
         m = snaps.get(name) if name else None
@@ -365,7 +382,7 @@ def _pearson(xs: list[float], ys: list[float]) -> float | None:
 def report(cfg: Config, db: DB, snapshot: str = "7d") -> str:
     """Plain-text digest: performance vs channel median, per pillar, and which rubric criteria predict retention."""
     rows = []
-    for v in db.by_status(Status.SCHEDULED):
+    for v in db.by_status(*UPLOADED):
         m = db.metrics(v["id"]).get(snapshot)
         if m:
             rows.append((v, m))

@@ -127,6 +127,10 @@ suite 323 passed.
   checkable"; a public URL still fetched.
 
 ## Phase 4: status model (AUD-26) · M · **Decision**
+
+**Done 2026-11-13.** One change from the proposal below: the pillar mix still counts every uploaded video, as
+`niche.yaml` defines it (`basis: published_videos`, "only videos uploaded to YouTube count"), so no business rule
+changed. Also new: a video still private after its time isn't measured (its snapshots could never be retaken).
 - **Proposal:** add `PUBLISHED` after `SCHEDULED`, set by `analytics.actual_publish` when YouTube reports the video
   public (and checked once at the scheduled time).
 - **Every reader of `SCHEDULED` changes** (found by grep): `niche.distribution`, `analytics.collect`,

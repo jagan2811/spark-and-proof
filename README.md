@@ -113,4 +113,4 @@ The scheduled task needs `D:\Youtube` as its working directory. Wrap the command
 
 ## Statuses
 
-`IDEA_PROPOSED` → `IDEA_APPROVED` → `BRIEF_READY` → `BRIEF_APPROVED` → `SCRIPT_READY` (or `SCRIPT_NEEDS_REVIEW` / `EVALUATION_FAILED`) → `SCRIPT_APPROVED` (or `CLIPS_NEEDED` while Flow clips are missing) → `READY_FOR_REVIEW` (or `QA_FAILED`) → `FINAL_APPROVED` → `SCHEDULED`. `REJECTED` can happen at any checkpoint. `NEEDS_HUMAN` remains only for videos from before 2026-11-11. What to do at each stopped status: [WORKFLOW.md](WORKFLOW.md); the full list is `ytauto/db.py` `Status`.
+`IDEA_PROPOSED` → `IDEA_APPROVED` → `BRIEF_READY` → `BRIEF_APPROVED` → `SCRIPT_READY` (or `SCRIPT_NEEDS_REVIEW` / `EVALUATION_FAILED`) → `SCRIPT_APPROVED` (or `CLIPS_NEEDED` while Flow clips are missing) → `READY_FOR_REVIEW` (or `QA_FAILED`) → `FINAL_APPROVED` → `SCHEDULED` (uploaded, private until its publish time) → `PUBLISHED` (YouTube shows it public; set by the next `run`). `REJECTED` can happen at any checkpoint. `NEEDS_HUMAN` remains only for videos from before 2026-11-11. What to do at each stopped status: [WORKFLOW.md](WORKFLOW.md); the full list is `ytauto/db.py` `Status`.

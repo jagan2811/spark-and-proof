@@ -66,9 +66,10 @@ def test_late_snapshots_are_measured_at_their_own_age(env, monkeypatch):
     from ytauto.stages import analytics
     cfg, db, _ = env
     live = dataclasses.replace(cfg, dry_run=False)
-    published = datetime.now(timezone.utc) - timedelta(days=10)
+    published = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=10)
+    publish_at = published.strftime("%Y-%m-%dT%H:%M:%SZ")
     vid = db.create_video(Status.SCHEDULED, pillar="p", title="t", premise="p", idea={})
-    db.update(vid, youtube_id="yt1", publish_at=published.strftime("%Y-%m-%dT%H:%M:%SZ"), metadata={})
+    db.update(vid, youtube_id="yt1", publish_at=publish_at, metadata={})
     ends, live_lists = [], []
 
     class Recording(FakeAnalytics):
@@ -88,7 +89,8 @@ def test_late_snapshots_are_measured_at_their_own_age(env, monkeypatch):
                 def list(self, part, **k):
                     live_lists.append(part)
                     return type("R", (), {"execute": lambda s: {"items": [
-                        {"status": {"privacyStatus": "private"}, "statistics": {"viewCount": "999"}}]}})()
+                        {"status": {"privacyStatus": "public"}, "snippet": {"publishedAt": publish_at},
+                         "statistics": {"viewCount": "999"}}]}})()
             return V()
     monkeypatch.setattr(youtube_auth, "youtube", lambda: YT())
     monkeypatch.setattr(youtube_auth, "analytics", lambda: Recording({}))
@@ -106,14 +108,16 @@ def test_an_on_time_snapshot_still_uses_live_counts(env, monkeypatch):
     from ytauto.stages import analytics
     cfg, db, _ = env
     live = dataclasses.replace(cfg, dry_run=False)
-    published = datetime.now(timezone.utc) - timedelta(hours=7)
+    published = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=7)
+    publish_at = published.strftime("%Y-%m-%dT%H:%M:%SZ")
     vid = db.create_video(Status.SCHEDULED, pillar="p", title="t", premise="p", idea={})
-    db.update(vid, youtube_id="yt1", publish_at=published.strftime("%Y-%m-%dT%H:%M:%SZ"), metadata={})
+    db.update(vid, youtube_id="yt1", publish_at=publish_at, metadata={})
 
     class YT:
         def videos(self):
             return type("V", (), {"list": lambda s, **k: type("R", (), {"execute": lambda s: {"items": [
-                {"status": {"privacyStatus": "private"}, "statistics": {"viewCount": "12"}}]}})()})()
+                {"status": {"privacyStatus": "public"}, "snippet": {"publishedAt": publish_at},
+                 "statistics": {"viewCount": "12"}}]}})()})()
     monkeypatch.setattr(youtube_auth, "youtube", lambda: YT())
     monkeypatch.setattr(youtube_auth, "analytics", lambda: FakeAnalytics({}))
     assert analytics.collect(live, db) == 1
@@ -543,3 +547,115 @@ def test_hashtags_wait_for_the_quota_and_are_not_cached_empty(env, monkeypatch, 
             pytest.fail("no Claude call while the tags can't be measured")
     tags = shorts.hashtags(dataclasses.replace(cfg, dry_run=False), NoCalls(), _good(cfg), tmp_path)
     assert tags == {"long": [], "short": ["Shorts"]} and not (tmp_path / "hashtags.json").exists()
+
+
+# ================================================================ phase 4 of docs/project-audit/ACTION_PLAN.md
+
+# ---------------------------------------------------------------- AUD-26: PUBLISHED once YouTube shows it public
+
+class _YouTube:
+    """Data API stand-in: answers videos.list with `privacy`, and remembers which parts were asked for."""
+
+    def __init__(self, privacy, published_at):
+        self.privacy, self.published_at, self.parts = privacy, published_at, []
+
+    def videos(self):
+        outer = self
+
+        class V:
+            def list(self, part, **k):
+                outer.parts.append(part)
+                return type("R", (), {"execute": lambda s: {"items": [
+                    {"status": {"privacyStatus": outer.privacy}, "snippet": {"publishedAt": outer.published_at},
+                     "statistics": {"viewCount": "10"}}]}})()
+        return V()
+
+
+def _scheduled(db, hours_ago):
+    when = (datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=hours_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    vid = db.create_video(Status.SCHEDULED, pillar="how_it_works", title="t", premise="p", idea={})
+    db.update(vid, youtube_id="yt1", publish_at=when, metadata={})
+    return vid, when
+
+
+def _live_services(monkeypatch, yt):
+    from ytauto import youtube_auth
+    monkeypatch.setattr(youtube_auth, "youtube", lambda: yt)
+    monkeypatch.setattr(youtube_auth, "analytics", lambda: FakeAnalytics({}))
+
+
+def test_a_video_public_on_schedule_becomes_published_and_is_measured(env, monkeypatch):
+    from ytauto.stages import analytics
+    cfg, db, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    vid, when = _scheduled(db, 30)
+    yt = _YouTube("public", when)
+    _live_services(monkeypatch, yt)
+    assert analytics.collect(live, db) == 2                            # 6h and 24h
+    v = db.get(vid)
+    assert v["status"] == Status.PUBLISHED and v["publish_at"] == when
+    assert not any("made public" in (e["note"] or "") for e in db.events(vid))   # on schedule: nothing to correct
+    checks = yt.parts.count("status,snippet")
+    analytics.collect(live, db)
+    assert yt.parts.count("status,snippet") == checks                 # once public, never checked again
+
+
+def test_a_video_still_private_after_its_time_is_not_measured(env, monkeypatch):
+    from ytauto.stages import analytics
+    cfg, db, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    vid, when = _scheduled(db, 30)
+    _live_services(monkeypatch, _YouTube("private", when))
+    assert analytics.collect(live, db) == 0
+    assert db.get(vid)["status"] == Status.SCHEDULED and db.metrics(vid) == {}   # measured once it is really out
+
+
+def test_a_used_up_quota_skips_the_publicity_check(env, monkeypatch):
+    from ytauto import quota, youtube_auth
+    from ytauto.stages import analytics
+    cfg, db, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    scheduled, _ = _scheduled(db, 30)
+    published, _ = _scheduled(db, 30)
+    db.set_status(published, Status.PUBLISHED, "public")
+    quota.record()
+    monkeypatch.setattr(youtube_auth, "youtube", lambda: pytest.fail("the Data API must wait for its quota"))
+    monkeypatch.setattr(youtube_auth, "analytics", lambda: FakeAnalytics({}))   # the Analytics API has its own quota
+    assert analytics.collect(live, db) == 2                            # the public video is still measured
+    assert db.get(scheduled)["status"] == Status.SCHEDULED and db.metrics(scheduled) == {}
+
+
+def test_uploaded_videos_count_whether_public_yet_or_not(env):
+    from ytauto import niche
+    from ytauto.stages import analytics
+    cfg, db, _ = env
+    a, _ = _scheduled(db, 1)
+    b, _ = _scheduled(db, 100)
+    db.set_status(b, Status.PUBLISHED, "public")
+    assert niche.distribution(cfg, db)["published"] == 2                # niche.yaml: uploaded videos count
+    db.save_metrics(b, "7d", {"views": 50, "averageViewPercentage": 30.0, "analytics_ready": True})
+    assert "1 videos with 7d data" in analytics.report(cfg, db, "7d")
+    assert "50 views" in analytics.lessons_for_writer(cfg, db)
+
+
+def test_diagnose_lists_published_videos(env, monkeypatch, capsys):
+    from ytauto import __main__ as cli
+    cfg, db, _ = env
+    vid, _ = _scheduled(db, 100)
+    db.update(vid, title="A public video")
+    db.set_status(vid, Status.PUBLISHED, "public")
+    monkeypatch.setattr(sys, "argv", ["ytauto", "diagnose"])
+    cli.main()
+    assert "A public video" in capsys.readouterr().out
+
+
+def test_a_published_videos_pending_short_is_left_to_you_once(env, monkeypatch):
+    from ytauto import pipeline
+    cfg, db, llm = env
+    vid, _ = _scheduled(db, 2)
+    db.update(vid, metadata={"short": {"file": "short.mp4", "title": "s", "hashtags": []}})
+    db.set_status(vid, Status.PUBLISHED, "public")
+    monkeypatch.setattr(pipeline.upload, "upload_short", lambda *a: pytest.fail("too late to schedule"))
+    pipeline.run_once(cfg, db, llm, log=lambda s: None)
+    pipeline.run_once(cfg, db, llm, log=lambda s: None)
+    assert sum("Short was not uploaded" in (e["note"] or "") for e in db.events(vid)) == 1

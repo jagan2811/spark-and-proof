@@ -50,6 +50,16 @@ No database table, column or row changed; no setting changed.
   32,767-character command-line limit. Confirmed with one live call (a 15,000-character system prompt was followed).
 - 15 more tests; full suite 323 passed.
 
+### Phase 4 of the fix plan: `PUBLISHED`
+
+- **New status `PUBLISHED`** after `SCHEDULED`: the next `run` checks once per run (1 quota unit) whether YouTube shows a
+  scheduled video public, and moves it on. The three videos already public move on the first live run.
+- **A video still private after its publish time isn't measured**: its snapshots wait until it is out.
+- `made public early/late` is noted only when YouTube's time is more than 5 minutes off the schedule.
+- Analytics, `report`, `diagnose`, lessons and the Short retry read both statuses (`db.UPLOADED`); the pillar mix
+  still counts every uploaded video, as `niche.yaml` says.
+- 6 more tests; full suite 329 passed. No schema change (status is a text column).
+
 ## 2026-11-12
 
 - **10-minute videos are allowed**: `niche.yaml` `format.min_minutes` 12 to 10. The quality audit asks for flat

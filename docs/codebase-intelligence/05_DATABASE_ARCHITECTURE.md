@@ -93,7 +93,7 @@ Encoded on write by `create_video`/`update`, decoded by `_decode`. Shapes:
 ## Data lifecycle
 
 1. **Created** by `ideas` as `IDEA_PROPOSED` with the idea JSON.
-2. **Enriched** stage by stage: `script*` columns by the script loop, `timings` by narration, `metadata`/`qa` by
+2. **Enriched** stage by stage (statuses end at `SCHEDULED` → `PUBLISHED`; readers use `db.UPLOADED` for both): `script*` columns by the script loop, `timings` by narration, `metadata`/`qa` by
    produce, `youtube_id`/`publish_at` by upload (`publish_at` rewritten by analytics if made public early).
 3. **History** accumulates: one `events` row per change and note, one `script_versions` row per evaluated version.
 4. **Measured** after upload: one `metrics` row per snapshot.

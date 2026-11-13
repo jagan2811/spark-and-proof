@@ -90,7 +90,7 @@ status only with `db.set_status`; append-only history; additive schema changes o
 
 ## Limitations and technical debt (top items)
 
-Live status: [docs/project-audit/ISSUE_TRACKER.md](docs/project-audit/ISSUE_TRACKER.md) (32 issues, 21 fixed on
+Live status: [docs/project-audit/ISSUE_TRACKER.md](docs/project-audit/ISSUE_TRACKER.md) (32 issues, 22 fixed on
 2026-11-13); order of the rest: [ACTION_PLAN.md](docs/project-audit/ACTION_PLAN.md).
 
 - A Vultr key was committed in `.env.example` (value now blanked; the key itself still needs rotating). AUD-01

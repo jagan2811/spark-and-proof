@@ -388,10 +388,10 @@ def distribution(cfg, db) -> dict:
     """Actual pillar mix of the most recent published videos against the targets. Rejected ideas and unpublished
     proposals never count; with fewer than min_sample videos the mix is reported but no pillar is called over or
     under. Shares never change automatically."""
-    from .db import Status
+    from .db import UPLOADED
     n = cfg.niche
     d = n["pillar_distribution"]
-    published = [v for v in db.all() if v["status"] == Status.SCHEDULED and v.get("youtube_id")]
+    published = [v for v in db.all() if v["status"] in UPLOADED and v.get("youtube_id")]
     published = sorted(published, key=lambda v: v.get("publish_at") or v.get("updated_at") or "")[-d["tracking_window"]:]
     total = len(published)
     rows = {}

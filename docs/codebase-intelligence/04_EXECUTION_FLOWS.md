@@ -28,7 +28,8 @@ stateDiagram-v2
     READY_FOR_REVIEW --> FINAL_APPROVED: approve [--title N --thumb N]
     FINAL_APPROVED --> READY_FOR_REVIEW: run, upload blocked (approval stale)
     FINAL_APPROVED --> SCHEDULED: run (upload)
-    SCHEDULED --> SCHEDULED: run (analytics snapshots)
+    SCHEDULED --> PUBLISHED: run (YouTube shows it public)
+    PUBLISHED --> PUBLISHED: run (analytics snapshots)
     IDEA_PROPOSED --> REJECTED: reject
     BRIEF_READY --> REJECTED: reject
     SCRIPT_READY --> REJECTED: reject
@@ -279,11 +280,12 @@ sequenceDiagram
 `publish_at` = next `upload.publish_hour_utc` at least 2 hours ahead. Dry run writes `upload_plan.json` and
 returns `dryrun-<id>`.
 
-## W8. Analytics (`SCHEDULED`, every run)
+## W8. Analytics (`SCHEDULED` and `PUBLISHED`, every run)
 
-`analytics.collect(cfg, db, llm)` (live only): for each `SCHEDULED` video with a `youtube_id` and `publish_at`:
-if not yet public or no metrics yet → `actual_publish` (Data API `videos.list`; if public, rewrites `publish_at`
-to YouTube's `publishedAt`). For each snapshot in `SNAPSHOTS` (6h, 24h, 48h, 7d, 28d) that is due and missing →
+`analytics.collect(cfg, db, llm)` (live only): for each uploaded video (`db.UPLOADED`) with a `youtube_id` and
+`publish_at`: while `SCHEDULED`, `actual_publish` checks once a run (Data API `videos.list`, 1 unit) whether YouTube
+shows it public; still private → nothing is measured; public → `PUBLISHED` (and `publish_at` corrected when it went
+out more than 5 minutes off schedule). Skipped while the Data API quota is used up (`quota.py`). For each snapshot in `SNAPSHOTS` (6h, 24h, 48h, 7d, 28d) that is due and missing →
 `fetch` (Analytics `reports.query` totals, impressions/CTR, traffic sources, retention and relative retention;
 Data API live counts) → `db.save_metrics`. After new snapshots → `analytics.review` → `performance.md`; at 7d/28d
 with an LLM, `Lessons` appended to `docs/LESSONS.md`.

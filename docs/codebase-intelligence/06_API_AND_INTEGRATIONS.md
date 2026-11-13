@@ -20,7 +20,7 @@ contracts between stages. Everything external is called outbound.
 | `retry <id>` | | `QA_FAILED` → re-render; else ends a failure streak | |
 | `virality <id>` | | rendered | rescore, status unchanged |
 | `studio <id>` | `--impressions --ctr` (required) | has `youtube_id` | store Studio numbers |
-| `diagnose` | | any | funnel diagnosis of `SCHEDULED` videos |
+| `diagnose` | | any | funnel diagnosis of uploaded videos (`SCHEDULED`, `PUBLISHED`) |
 | `performance <id>` | | published | collect + `performance.md` (+ lessons at 7d/28d) |
 | `report` | `--snapshot` (default `7d`) | any | digest and rubric calibration |
 | `credits <id>` | `--line --credits --outcome --note` | any | Flow credit ledger (uncommitted work) |
