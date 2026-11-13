@@ -31,6 +31,25 @@ No database table, column or row changed; no setting changed.
 - **The lessons log path can be redirected** with `YTAUTO_LESSONS`; tests use a temporary file, never `docs/LESSONS.md`.
 - 7 more regression tests; full suite 288 passed.
 
+### Phase 2 of the fix plan: tests before refactors
+
+- 20 tests in `tests/test_coverage_2026_11_13.py` for paths that had none: every Claude Code CLI and API failure
+  answer, the malformed-answer retry and the network-outage wait, YouTube token refresh and revocation, and
+  failures during render, narration and research. All pass on the existing code; no behaviour changed.
+  Full suite 308 passed.
+
+### Phase 3 of the fix plan: external limits
+
+- **A used-up YouTube quota waits instead of failing** (`ytauto/quota.py`). YouTube's quota error is recorded in
+  `db/youtube_quota.json` until about 08:00 UTC; research calls stop without spending; uploads and Shorts wait and
+  never count towards pausing a video; hashtags and the title plan's competition check skip without caching the gap;
+  `ideas` says so instead of a traceback.
+- **Research only fetches public web pages**: http(s) to public internet addresses; each redirect is checked
+  before it is followed (at most 5).
+- **The Claude system prompt goes through a file** (`--system-prompt-file`), so long prompts can't hit Windows'
+  32,767-character command-line limit. Confirmed with one live call (a 15,000-character system prompt was followed).
+- 15 more tests; full suite 323 passed.
+
 ## 2026-11-12
 
 - **10-minute videos are allowed**: `niche.yaml` `format.min_minutes` 12 to 10. The quality audit asks for flat

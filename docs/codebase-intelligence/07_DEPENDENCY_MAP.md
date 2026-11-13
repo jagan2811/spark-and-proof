@@ -33,7 +33,7 @@ flowchart TD
     AUTH --> CFG
 ```
 
-Leaf modules (no internal imports): `db`, `schemas`, `log`, `media_tools`, `stages.captions` (schemas only),
+Leaf modules (no internal imports): `db`, `schemas`, `log`, `media_tools`, `quota` (config, lazily), `stages.captions` (schemas only),
 `stages.realign` (schemas only), `stages.flow_credits`, `stages.licensing` (config only), `stages.qa`.
 
 ## Internal imports per module

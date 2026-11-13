@@ -82,6 +82,10 @@ tracker. The steps below are kept as the record of what was planned.
 
 ## Phase 2: tests first (AUD-27) · M
 
+**Done 2026-11-13:** all rows below are covered by `tests/test_coverage_2026_11_13.py` (20 tests, all passing on the
+existing code, so no bug was found; the malformed-answer and outage rules were mutation-checked). Not covered:
+a kill in the middle of footage selection.
+
 Write these before phases 5-6 touch the code they cover:
 
 | Area | Test |
@@ -97,6 +101,10 @@ Write these before phases 5-6 touch the code they cover:
 Done when all pass offline and the full suite stays green.
 
 ## Phase 3: external limits
+
+**Done 2026-11-13:** AUD-21 with the strict default (public addresses only), AUD-22 via `--system-prompt-file`
+(confirmed with one live call: the model followed an instruction found only in the file), AUD-25 with a new `ytauto/quota.py`. 15 tests, full
+suite 323 passed.
 
 ### AUD-25 · YouTube quota backoff (P3) · M
 - **Steps:** recognise `quotaExceeded`/`dailyLimitExceeded` from `googleapiclient.errors.HttpError` and from the

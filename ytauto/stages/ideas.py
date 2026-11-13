@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
-from .. import niche
+from .. import niche, quota
 from ..config import Config, env
 from ..db import DB, Status
 from ..llm import LLM
@@ -19,9 +19,17 @@ YT_API = "https://www.googleapis.com/youtube/v3"
 
 
 def _get(path: str, **params) -> dict:
+    """One YouTube Data API call with the research key. Raises quota.QuotaExhausted (without calling) while the daily
+    quota is known to be used up, and records it when YouTube says so."""
+    quota.check()
     params["key"] = env("YOUTUBE_API_KEY", required=True)
     r = requests.get(f"{YT_API}/{path}", params=params, timeout=30)
-    r.raise_for_status()
+    try:
+        r.raise_for_status()
+    except requests.HTTPError as e:
+        if quota.is_quota_error(e):
+            raise quota.exhausted() from e
+        raise
     return r.json()
 
 

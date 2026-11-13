@@ -26,12 +26,12 @@ No live command was run: no Claude call, no YouTube, Telegram or stock API, no c
 | P0 Critical | 1 | 1 (key rotation is yours) | 0 |
 | P1 High | 0 | 0 | 0 |
 | P2 Medium | 8 | 5 | 3 |
-| P3 Low | 19 | 10 | 9 |
+| P3 Low | 19 | 14 | 5 |
 | P4 Informational | 4 | 1 | 3 |
-| **Total** | **32** | **17** | **15** |
+| **Total** | **32** | **21** | **11** |
 
 Counts updated after phase 1 of [ACTION_PLAN.md](ACTION_PLAN.md) (same day): AUD-13, AUD-24, AUD-29, AUD-30 and AUD-31
-fixed and verified; 26 audit tests, full suite 288 passed. [ISSUE_TRACKER.md](ISSUE_TRACKER.md) has the current status.
+fixed and verified; 26 audit tests, full suite 288 passed. Phase 2 (AUD-27): 20 coverage tests, full suite 308 passed. Phase 3 (AUD-21, AUD-22, AUD-25): 15 more tests, full suite 323 passed; AUD-22 confirmed with one live call. [ISSUE_TRACKER.md](ISSUE_TRACKER.md) has the current status.
 
 The core safety properties were re-checked and hold: the single publishing rule, the approval fingerprint, the
 render record, the bounded script loop, per-stage failure pause, the dry-run default, no SQL or command injection

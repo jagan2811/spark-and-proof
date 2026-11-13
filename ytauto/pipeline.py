@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
-from . import approvals, niche, publishing
+from . import approvals, niche, publishing, quota
 from .config import Config
 from .db import DB, Status
 from .llm import LLM
@@ -374,14 +374,23 @@ def single_run(lock: "Path"):
 def run_once(cfg: Config, db: DB, llm: LLM, log: Callable[[str], None] = print) -> None:
     limit = int((cfg.settings.get("pipeline") or {}).get("max_stage_failures", 3))
 
-    def attempt(v: dict, label: str, fn: Callable[[], object]) -> None:
+    def attempt(v: dict, label: str, fn: Callable[[], object], youtube: bool = False) -> None:
         if (failed := db.error_streak(v["id"], label)) >= limit:
             log(f"#{v['id']} {label} paused: it failed {failed} times in a row. Fix the cause, then: "
                 f"python -m ytauto retry {v['id']}")
             return
+        if youtube and (until := quota.blocked_until()):   # a stage that needs the quota waits; nothing is spent
+            log(f"#{v['id']} {label} waits for the YouTube API quota (resets about {until:%H:%M} UTC)")
+            return
         try:
             fn()
-        except Exception as e:  # one bad video must not stop the others; retried next run, up to the limit
+        except Exception as e:
+            if quota.is_quota_error(e):   # a used-up quota isn't a broken stage: it waits, and never counts to a pause
+                until = e.until if isinstance(e, quota.QuotaExhausted) else quota.record()
+                log(f"#{v['id']} {label} waits for the YouTube API quota (resets about {until:%H:%M} UTC)")
+                db.note(v["id"], f"{label} waiting: YouTube API quota used up until about {until:%Y-%m-%d %H:%M} UTC")
+                return
+            # one bad video must not stop the others; retried next run, up to the limit
             log(f"#{v['id']} {label} failed: {type(e).__name__}: {e}")
             db.note(v["id"], f"{label} error: {type(e).__name__}: {e}"[:500])
             traceback.print_exc()
@@ -431,17 +440,19 @@ def run_once(cfg: Config, db: DB, llm: LLM, log: Callable[[str], None] = print) 
     # while the video is still scheduled; after that, you are told once to upload short.mp4 yourself.
     for v in db.by_status(Status.SCHEDULED):
         if (state := short_state(v)) == "retry":
-            attempt(v, "short", lambda v=v: log(f"#{v['id']} Short uploaded {upload_pending_short(cfg, db, v)}"))
+            attempt(v, "short", lambda v=v: log(f"#{v['id']} Short uploaded {upload_pending_short(cfg, db, v)}"), youtube=True)
         elif state == "too_late":
             db.update(v["id"], metadata=v["metadata"] | {"short": v["metadata"]["short"] | {"not_uploaded": True}})
             db.note(v["id"], f"the Short was not uploaded before the video's publish time; upload "
                     f"{cfg.video_dir(v['id']) / v['metadata']['short'].get('file', 'short.mp4')} yourself if you want it")
 
     for v in db.by_status(Status.FINAL_APPROVED):
-        attempt(v, "upload", lambda v=v: (publish(cfg, db, v), log(f"#{v['id']} scheduled")))
+        attempt(v, "upload", lambda v=v: (publish(cfg, db, v), log(f"#{v['id']} scheduled")), youtube=True)
 
     try:
         if saved := analytics.collect(cfg, db, llm):
             log(f"Saved {saved} analytics snapshot(s)")
     except Exception as e:
+        if quota.is_quota_error(e):
+            quota.record()   # the uploads and Shorts after this run wait too, instead of failing one by one
         log(f"analytics failed: {e}")

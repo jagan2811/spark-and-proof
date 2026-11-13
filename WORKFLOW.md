@@ -28,6 +28,10 @@ While a `run` is working, commands that change a video (`approve`, `reject`, `im
 it has finished. Read-only commands (`status`, `show`, `diagnose`, `report`) always work. While such a command works,
 a scheduled `run` that starts exits and is simply picked up by the next one.
 
+When YouTube says the daily API quota is used up, uploads, Shorts and research searches wait until it resets
+(about 08:00 UTC; recorded in `db/youtube_quota.json`) instead of failing; the wait is noted on the video and
+never counts towards pausing it. `ideas` stops with the reset time.
+
 A Short that fails to upload with its video is tried again on later runs while the video is still more than 30
 minutes from publishing; after that, `show <id>` tells you to upload `short.mp4` yourself.
 

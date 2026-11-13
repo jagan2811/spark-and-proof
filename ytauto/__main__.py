@@ -6,7 +6,7 @@ import contextlib
 import json
 import sys
 
-from . import approvals, pipeline
+from . import approvals, pipeline, quota
 from .config import get_config
 from .db import DB, WAITING, Status
 from .llm import LLM
@@ -84,7 +84,10 @@ WRITES = {"approve", "reject", "improve", "rebrief", "research", "title", "retry
 
 def _dispatch(args: argparse.Namespace, cfg, db: DB) -> None:
     if args.cmd == "ideas":
-        ids = ideas.propose(cfg, db, LLM(cfg))
+        try:
+            ids = ideas.propose(cfg, db, LLM(cfg))
+        except quota.QuotaExhausted as e:   # a message, not a traceback: nothing was created
+            raise SystemExit(str(e))
         for i in ids:
             v = db.get(i)
             t = (v["idea"] or {}).get("topic_score") or {}

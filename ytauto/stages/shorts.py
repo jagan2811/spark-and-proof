@@ -11,6 +11,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from .. import quota
 from ..config import Config, env
 from ..llm import LLM
 from ..media_tools import ffmpeg, probe
@@ -115,11 +116,16 @@ def hashtags(cfg: Config, llm: LLM, script: Script, d: Path) -> dict:
         return json.loads(cache.read_text(encoding="utf-8"))
     if cfg.dry_run or not env("YOUTUBE_API_KEY"):
         return {"long": [], "short": ["Shorts"]}
+    if quota.blocked_until():   # measured tags need the YouTube quota: none for now, and nothing cached, so a later
+        return {"long": [], "short": ["Shorts"]}   # packaging round measures them once the quota is back
     effort = cfg.settings["llm"]["judge_effort"]
     phrases = llm.parse(system="You research YouTube topics.", schema=SearchPhrases, effort=effort, fake=lambda: SearchPhrases(queries=[]),
                         prompt=f"Give 3 short YouTube search phrases people use for this video's subject.\nTitle: {script.title}\n"
                                f"Summary: {' '.join(l.narration for l in script.sections[0].lines)}").queries[:3]
-    data = {"long": _measured(phrases, "long"), "short": _measured(phrases, "short")}
+    try:
+        data = {"long": _measured(phrases, "long"), "short": _measured(phrases, "short")}
+    except quota.QuotaExhausted:   # used up in the middle: same as above, not cached
+        return {"long": [], "short": ["Shorts"]}
     choice = llm.parse(
         system="You choose YouTube hashtags. Relevance comes first: a popular tag that doesn't describe the video misleads viewers.",
         schema=HashtagPlan, effort=effort, fake=lambda: HashtagPlan(long=[], short=[]),

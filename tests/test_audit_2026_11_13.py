@@ -401,3 +401,145 @@ def test_lessons_go_to_the_configured_log_not_the_real_one(env, tmp_path):
     assert "a lesson from a test" in analytics.lessons_file().read_text(encoding="utf-8")
     assert analytics.lessons_file() == tmp_path / "LESSONS.md"
     assert hashlib.sha1(real.read_bytes()).hexdigest() == before
+
+
+# ================================================================ phase 3 of docs/project-audit/ACTION_PLAN.md
+
+# ---------------------------------------------------------------- AUD-21: research fetches only public web pages
+
+class _Page:
+    def __init__(self, status=200, text="", location=None):
+        self.status_code, self.text = status, text
+        self.headers = {"Content-Type": "text/html", **({"Location": location} if location else {})}
+
+
+@pytest.mark.parametrize("url", ["http://127.0.0.1/admin", "http://localhost.internal/", "http://10.0.0.5/x",
+                                 "http://169.254.169.254/latest/meta-data", "http://[::1]:8080/", "http://100.64.0.1/",
+                                 "file:///C:/Windows/win.ini", "ftp://example.org/x"])
+def test_research_never_fetches_local_or_non_web_addresses(env, monkeypatch, url):
+    from ytauto.stages import research
+    monkeypatch.setattr(research, "_addresses", lambda host: ["192.168.1.20"])   # a name pointing into the LAN
+    monkeypatch.setattr(research.requests, "get", lambda *a, **k: pytest.fail(f"fetched {a[0]}"))
+    text, why = research.page_text(url)
+    assert text is None and why.startswith("not checkable")
+
+
+def test_a_redirect_is_checked_before_it_is_followed(env, monkeypatch):
+    from ytauto.stages import research
+    calls = []
+
+    def get(url, **k):
+        calls.append(url)
+        assert k["allow_redirects"] is False
+        return {"https://news.example.org/a": _Page(302, location="http://127.0.0.1/secret"),
+                "https://news.example.org/b": _Page(301, location="/c"),
+                "https://news.example.org/c": _Page(200, "<p>The real article text.</p>")}[url]
+    monkeypatch.setattr(research.requests, "get", get)
+    text, why = research.page_text("https://news.example.org/a")
+    assert text is None and "127.0.0.1" in why and calls == ["https://news.example.org/a"]   # never requested
+    text, why = research.page_text("https://news.example.org/b")
+    assert "real article" in text and calls[-1] == "https://news.example.org/c"             # public hops still followed
+
+
+def test_endless_redirects_stop(env, monkeypatch):
+    from ytauto.stages import research
+    monkeypatch.setattr(research.requests, "get", lambda url, **k: _Page(302, location=url + "x"))
+    assert research.page_text("https://news.example.org/") == (None, f"unreachable (more than {research.MAX_REDIRECTS} redirects)")
+
+
+# ---------------------------------------------------------------- AUD-22: the system prompt never goes on the command line
+
+def test_a_long_system_prompt_goes_through_a_file(env, monkeypatch):
+    import json
+    from pathlib import Path
+    from ytauto import llm as llm_mod
+    from ytauto.schemas import VideoMetadata
+    cfg, _, _ = env
+    system = "Channel rules. " * 3000                                  # 45,000 characters, past Windows' 32,767 limit
+    seen = {}
+
+    def run(args, **kw):
+        path = Path(args[args.index("--system-prompt-file") + 1])
+        seen.update(args=args, cwd=kw["cwd"], text=path.read_text(encoding="utf-8"), path=path)
+        out = {"is_error": False, "structured_output": {"titles": ["T"], "description": "D", "tags": [], "thumbnail_texts": []}}
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(out), stderr="")
+    monkeypatch.setattr(llm_mod.subprocess, "run", run)
+    client = llm_mod.LLM.__new__(llm_mod.LLM)
+    client.cfg, client.model, client.provider, client.client, client.cli = cfg, "m", "claude_code", None, "claude.exe"
+    client._parse_cli(system, "the prompt", VideoMetadata, "medium")
+    assert seen["text"] == system and "--system-prompt" not in seen["args"]
+    assert sum(len(a) + 1 for a in seen["args"]) < 32767                 # the whole command line fits
+    assert seen["path"].parent != Path(seen["cwd"])                    # the model's working folder stays empty
+    assert not seen["path"].exists()                                   # removed after the call
+
+
+# ---------------------------------------------------------------- AUD-25: a used-up YouTube quota waits, never fails
+
+QUOTA_BODY = b'{"error": {"code": 403, "errors": [{"reason": "quotaExceeded", "domain": "youtube.quota"}]}}'
+
+
+def _yt_response(status, body):
+    import requests
+    r = requests.Response()
+    r.status_code, r._content, r.url = status, body, "https://www.googleapis.com/youtube/v3/search"
+    return r
+
+
+def test_a_used_up_quota_is_recorded_and_not_spent_again(env, monkeypatch):
+    from ytauto import quota
+    from ytauto.stages import ideas
+    monkeypatch.setenv("YOUTUBE_API_KEY", "test-key")
+    calls = []
+    monkeypatch.setattr(ideas.requests, "get", lambda *a, **k: calls.append(1) or _yt_response(403, QUOTA_BODY))
+    with pytest.raises(quota.QuotaExhausted):
+        ideas._get("search", q="x")
+    with pytest.raises(quota.QuotaExhausted):
+        ideas._get("search", q="x")                                    # known: no second request
+    assert len(calls) == 1 and quota.blocked_until() is not None
+    assert quota.blocked_until(now=quota.blocked_until() + timedelta(seconds=1)) is None   # after the reset it's free
+
+
+def test_another_403_is_an_ordinary_error(env, monkeypatch):
+    import requests
+    from ytauto import quota
+    from ytauto.stages import ideas
+    monkeypatch.setenv("YOUTUBE_API_KEY", "test-key")
+    monkeypatch.setattr(ideas.requests, "get", lambda *a, **k: _yt_response(403, b'{"error": {"errors": [{"reason": "forbidden"}]}}'))
+    with pytest.raises(requests.HTTPError):
+        ideas._get("search", q="x")
+    assert quota.blocked_until() is None
+
+
+def test_an_upload_waits_for_the_quota_without_counting_a_failure(env, monkeypatch):
+    import httplib2
+    from googleapiclient.errors import HttpError
+    from ytauto import pipeline
+    cfg, db, llm = env
+    vid = db.create_video(Status.FINAL_APPROVED, pillar="p", title="t", premise="p", idea={})
+    calls = []
+
+    def publish(*a):
+        calls.append(1)
+        raise HttpError(httplib2.Response({"status": 403}), QUOTA_BODY)
+    monkeypatch.setattr(pipeline, "publish", publish)
+    pipeline.run_once(cfg, db, llm, log=lambda s: None)
+    assert db.get(vid)["status"] == Status.FINAL_APPROVED and db.error_streak(vid, "upload") == 0
+    assert "upload waiting: YouTube API quota" in db.events(vid)[-1]["note"]
+    events = len(db.events(vid))
+    pipeline.run_once(cfg, db, llm, log=lambda s: None)
+    assert calls == [1] and len(db.events(vid)) == events            # while used up: not tried, no new notes
+
+
+def test_hashtags_wait_for_the_quota_and_are_not_cached_empty(env, monkeypatch, tmp_path):
+    from ytauto import quota
+    from ytauto.stages import shorts
+    from tests.test_pipeline import _good
+    cfg, _, _ = env
+    monkeypatch.setenv("YOUTUBE_API_KEY", "test-key")
+    quota.record()
+
+    class NoCalls:
+        def parse(self, **k):
+            pytest.fail("no Claude call while the tags can't be measured")
+    tags = shorts.hashtags(dataclasses.replace(cfg, dry_run=False), NoCalls(), _good(cfg), tmp_path)
+    assert tags == {"long": [], "short": ["Shorts"]} and not (tmp_path / "hashtags.json").exists()

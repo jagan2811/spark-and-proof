@@ -38,7 +38,7 @@ upload; then collects analytics. Humans run `approve <id>` to pass checkpoints. 
 | Render, QA | `stages/render.py`, `stages/parallax.py`, `stages/intro.py`, `stages/qa.py`, `ytauto/media_tools.py` |
 | Quality checklist, virality score, gates | `stages/review.py`, `stages/virality.py`, `stages/evidence.py`, `stages/licensing.py`, `docs/*_CHECKLIST.md` |
 | Titles, thumbnails, description, Short | `stages/title_plan.py`, `stages/thumbnail_plan.py`, `stages/metadata.py`, `stages/shorts.py` |
-| Upload | `stages/upload.py`, `ytauto/youtube_auth.py` |
+| Upload | `stages/upload.py`, `ytauto/youtube_auth.py`, `ytauto/quota.py` (YouTube quota waits) |
 | Analytics, lessons | `stages/analytics.py`, `docs/LESSONS.md` |
 
 → [02 structure](docs/codebase-intelligence/02_PROJECT_STRUCTURE.md)
@@ -90,7 +90,7 @@ status only with `db.set_status`; append-only history; additive schema changes o
 
 ## Limitations and technical debt (top items)
 
-Live status: [docs/project-audit/ISSUE_TRACKER.md](docs/project-audit/ISSUE_TRACKER.md) (32 issues, 17 fixed on
+Live status: [docs/project-audit/ISSUE_TRACKER.md](docs/project-audit/ISSUE_TRACKER.md) (32 issues, 21 fixed on
 2026-11-13); order of the rest: [ACTION_PLAN.md](docs/project-audit/ACTION_PLAN.md).
 
 - A Vultr key was committed in `.env.example` (value now blanked; the key itself still needs rotating). AUD-01

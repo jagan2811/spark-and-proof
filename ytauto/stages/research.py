@@ -9,10 +9,13 @@ Pages are data, not instructions: the model is told so, its answer is a fixed sc
 from __future__ import annotations
 
 import html
+import ipaddress
 import json
 import re
+import socket
 import unicodedata
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
@@ -33,12 +36,52 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9%'\"\-\s]", " ", text)).strip()
 
 
-def page_text(url: str) -> tuple[str | None, str]:
-    """The readable text of a page, or (None, why it couldn't be read)."""
+MAX_REDIRECTS = 5
+
+
+def _addresses(host: str) -> list[str]:
+    """The IP addresses a host name resolves to (a seam for tests, which never touch DNS)."""
+    return sorted({info[4][0] for info in socket.getaddrinfo(host, None)})
+
+
+def not_public(url: str) -> str:
+    """Why this URL must not be fetched, or "". The URLs come from the model's answer, which read untrusted pages, so
+    only http(s) to public internet addresses: never this PC, the local network, or cloud metadata addresses."""
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return f"not checkable (only http and https web pages are fetched, not {parts.scheme or 'this'} addresses)"
     try:
-        r = requests.get(url, timeout=FETCH_TIMEOUT_S, headers={"User-Agent": USER_AGENT}, allow_redirects=True)
-    except requests.RequestException as e:
-        return None, f"unreachable ({type(e).__name__})"
+        addresses = [parts.hostname] if _is_ip(parts.hostname) else _addresses(parts.hostname)
+    except (OSError, UnicodeError):
+        return "unreachable (the address does not resolve)"
+    blocked = [a for a in addresses if not ipaddress.ip_address(a.split("%")[0]).is_global]
+    return f"not checkable (not a public internet address: {blocked[0]})" if blocked or not addresses else ""
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def page_text(url: str) -> tuple[str | None, str]:
+    """The readable text of a page, or (None, why it couldn't be read). Redirects are followed by hand (at most
+    MAX_REDIRECTS), so every hop is checked by `not_public` before it is requested."""
+    for _ in range(MAX_REDIRECTS + 1):
+        if why := not_public(url):
+            return None, why
+        try:
+            r = requests.get(url, timeout=FETCH_TIMEOUT_S, headers={"User-Agent": USER_AGENT}, allow_redirects=False)
+        except requests.RequestException as e:
+            return None, f"unreachable ({type(e).__name__})"
+        if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("Location"):
+            url = urljoin(url, r.headers["Location"])
+            continue
+        break
+    else:
+        return None, f"unreachable (more than {MAX_REDIRECTS} redirects)"
     if r.status_code >= 400:
         return None, f"unreachable (HTTP {r.status_code})"
     kind = r.headers.get("Content-Type", "")

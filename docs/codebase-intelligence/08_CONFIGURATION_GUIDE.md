@@ -38,6 +38,10 @@ this page covers where things live and how they behave.
 `.env.example` also lists `VULTR_API_KEY`, which no code reads. Its committed value was blanked on 2026-11-13
 (AUD-01); a test keeps every template value empty except `DRY_RUN`.
 
+Runtime state files beside the database (`db/`): `run.lock`, `telegram_offset.txt` (`approvals.offset_file`),
+`youtube_quota.json` (`quota.py`, written only when YouTube reports a used-up quota). `YTAUTO_LESSONS` redirects the
+lessons log (tests use a temp file).
+
 ## Dry run vs live
 
 | Area | `DRY_RUN` (default) | Live (`DRY_RUN=0`) |

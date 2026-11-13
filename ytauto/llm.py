@@ -182,11 +182,13 @@ class LLM:
                    web: bool = False) -> T:
         """One non-interactive Claude Code turn: no MCP, no saved session, JSON-schema output, and no tools
         except Read when there are images (copied into the empty working directory for it to open)."""
+        # The system prompt (channel rules and the style guide, 15,000+ characters) goes in a file, not on the command
+        # line: Windows caps a whole command line at 32,767 characters. The prompt itself goes on stdin.
         args = [
             self.cli, "-p",
             "--output-format", "json",
             "--json-schema", json.dumps(_json_schema(schema)),
-            "--system-prompt", system,
+            "--system-prompt-file", "",   # filled in below, once the file exists
             "--model", self.model,
             "--effort", effort,
             "--tools", ",".join(tools := (["Read"] if images else []) + (["WebSearch", "WebFetch"] if web else [])),
@@ -196,7 +198,12 @@ class LLM:
         ]
         # Without these, the CLI would bill an API key instead of the subscription.
         env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
-        with tempfile.TemporaryDirectory() as workdir:   # empty dir: no project files or CLAUDE.md pulled in
+        # Two folders: the working directory stays empty (no project files or CLAUDE.md pulled in, only the images);
+        # the system prompt file sits outside it.
+        with tempfile.TemporaryDirectory() as workdir, tempfile.TemporaryDirectory() as private:
+            system_file = Path(private) / "system_prompt.txt"
+            system_file.write_text(system, encoding="utf-8")
+            args[args.index("--system-prompt-file") + 1] = str(system_file)
             if images:
                 names = []
                 for i, p in enumerate(images):

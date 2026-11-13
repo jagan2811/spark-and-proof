@@ -20,7 +20,7 @@ import re
 from pathlib import Path
 from statistics import median
 
-from .. import niche
+from .. import niche, quota
 from ..config import Config, env
 from ..llm import LLM
 from ..schemas import Script, ThumbScore, TitleAnalysis, TitleCandidate, TitlePlan
@@ -136,6 +136,9 @@ def competition(cfg: Config, phrases: list[str]) -> dict:
     No search-volume data exists in the API, so none is reported."""
     if cfg.dry_run or not env("YOUTUBE_API_KEY") or not phrases:
         return {"available": False, "note": "not checked (dry run or no YOUTUBE_API_KEY)", "phrases": {}}
+    if until := quota.blocked_until():
+        return {"available": False, "phrases": {},
+                "note": f"not checked: the YouTube API quota is used up until about {until:%H:%M} UTC"}
     from .ideas import _get
     out = {}
     for phrase in phrases[:3]:

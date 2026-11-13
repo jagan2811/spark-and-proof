@@ -23,6 +23,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("YTAUTO_MEDIA", str(tmp_path / "media"))
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "")
     monkeypatch.setenv("YTAUTO_LESSONS", str(tmp_path / "LESSONS.md"))   # never the real docs/LESSONS.md
+    # Research page checks resolve host names; tests never touch DNS: every name resolves to one public address.
+    monkeypatch.setattr("ytauto.stages.research._addresses", lambda host: ["93.184.215.14"])
     get_config.cache_clear()
     cfg = get_config()
     cfg.settings["scoring"]["blocking_rules"] = []   # dry-run scripts are far shorter than a real video

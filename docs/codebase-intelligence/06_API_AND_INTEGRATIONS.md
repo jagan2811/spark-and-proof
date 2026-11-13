@@ -43,14 +43,14 @@ contracts between stages. Everything external is called outbound.
 
 | Service | Module | Auth | Calls | Data out | Data in | Failure handling |
 |---|---|---|---|---|---|---|
-| **Claude via Claude Code CLI** (default) | `llm._parse_cli` | `claude /login` (Pro/Max); API key env vars stripped | `claude -p --output-format json --json-schema ... --system-prompt ... --model --effort --tools ... --strict-mcp-config --no-session-persistence`, prompt on stdin, cwd = empty temp dir | prompts (script, research, frames as image files) | `structured_output` JSON | 15-min timeout; network errors waited out 15 min; 1 retry on malformed; else `LLMError` |
+| **Claude via Claude Code CLI** (default) | `llm._parse_cli` | `claude /login` (Pro/Max); API key env vars stripped | `claude -p --output-format json --json-schema ... --system-prompt-file <temp file> --model --effort --tools ... --strict-mcp-config --no-session-persistence`, prompt on stdin, cwd = empty temp dir | prompts (script, research, frames as image files) | `structured_output` JSON | 15-min timeout; network errors waited out 15 min; 1 retry on malformed; else `LLMError` |
 | **Claude API** (`llm.provider: api`) | `llm._parse_api` | `ANTHROPIC_API_KEY` or `ant auth login` | `client.beta.messages.parse(output_format=schema, output_config.effort, betas=[server-side-fallback-2026-07-01], fallbacks="default", max_tokens=20000)` | same, images base64 | `parsed_output` | rate limit / status / connection → `LLMError`; refusals and max_tokens raise. No web tools: research refuses |
 | **YouTube Data API v3** (research) | `ideas._get`, `title_plan.competition`, `shorts._measured` | `YOUTUBE_API_KEY` | `search.list` (100 units), `videos.list`, `channels.list` (1 unit) | search terms | public stats | ideas raise; competition errors stored per phrase |
 | **YouTube Data API v3** (owner) | `upload`, `analytics.actual_publish`, `analytics.fetch` | OAuth (`youtube_auth`) | `videos.insert` (resumable), `thumbnails.set`, `captions.insert`, `videos.list` | video, thumbnail, SRT, metadata | ids, status | steps recorded; failure → stage error, resume next run |
 | **YouTube Analytics API v2** | `analytics.fetch` | OAuth `yt-analytics.readonly` | `reports.query` (totals; impressions/CTR; traffic sources; retention) | video id, date range | rows | impressions/traffic/retention errors stored as unknown, never 0 |
 | **Pixabay** (default) / **Pexels** | `assets.PixabaySource`, `PexelsSource` | `PIXABAY_API_KEY` / `PEXELS_API_KEY` | search videos/photos, download files | queries | JSON results, media files cached in `media/_stock` | rate-limit waits, outage waits, `DownloadError` skips a result |
 | **NASA images**, **Wikimedia Commons** (optional `assets.extra_sources`) | `assets.NasaSource`, `CommonsSource` | none | search, download | queries | media | as above; Commons throttled (`WIKIMEDIA_GAP_S`) |
-| **Research web pages** | `research.page_text` | none | `requests.get(url, timeout, allow_redirects)` | URL from the model's answer | HTML text | unreachable / not checkable recorded per source |
+| **Research web pages** | `research.page_text` | none | `requests.get(url, timeout)`, redirects followed by hand; public addresses only (`research.not_public`) | URL from the model's answer | HTML text | unreachable / not checkable recorded per source |
 | **Telegram Bot API** | `approvals._telegram` | `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` | `sendMessage`, `getUpdates`, `answerCallbackQuery` | checkpoint text | button presses | `raise_for_status` propagates; no-op without config |
 | **ElevenLabs** (optional) | `voice._elevenlabs` | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | `POST /v1/text-to-speech/{voice}/with-timestamps` | section text | MP3 + character timings | raises |
 | **Kokoro** (local) | `voice._kokoro` | none | `kokoro_onnx` with `models/kokoro/*` | line text (respelled) | audio | raises if models missing |
@@ -64,7 +64,8 @@ contracts between stages. Everything external is called outbound.
 - YouTube Data API: 10,000 units/day by default. `ideas` with `max_searches: 10` ≈ 1,000 units plus 1 per 50
   videos/channels; `title_plan.competition` 3 phrases × 100 units per plan; `shorts.hashtags` runs searches too.
   `videos.insert` is the most expensive call; check Google's current quota table rather than a number here.
-  Quota errors have no backoff (AUDIT F29): they count as stage failures.
+  A quota error is recorded by `ytauto/quota.py` until the reset (about 08:00 UTC): research calls stop, uploads and
+  Shorts wait, and the wait never counts towards a pause.
 - Claude: README's "10–14 calls per video" predates the 2-3 judge runs, fact check, audit, footage batches,
   3 virality judges and scene cards; the real count is higher. Measure it from `llm_times.jsonl` (one line per call
   with duration, tokens and cost when reported).
