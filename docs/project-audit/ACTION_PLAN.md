@@ -187,6 +187,11 @@ Rule for this phase: one item per commit, full suite after each, `docs/codebase-
 
 ## Phase 7: decisions
 
+**Done 2026-11-13.** You chose "whole recent entries" for AUD-16 and "remove the hooks" for AUD-28. One
+adjustment: each real entry is about 2,400 characters, past the 2,000 budget, so the newest qualifying entry always goes in
+whole and older ones only while they fit; the 100-view floor applies when reading as well as writing. The whole plan
+is now done; only the three accepted items below remain.
+
 - **AUD-16 lessons steering the writer.** Options: keep as is; cap to the last N lessons with dates; or require a
   human "keep" mark before a lesson reaches prompts. Recommended: dated entries, last 10, and only from videos with
   at least 100 views.

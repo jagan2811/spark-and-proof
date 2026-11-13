@@ -869,3 +869,61 @@ def test_every_videos_titles_record_their_strategy(env, monkeypatch, tmp_path):
     meta, issues = pipeline._package(p, [])
     assert meta["titles"][:2] == ["Plan title A", "Plan title B"]
     assert meta["title_strategies"] == {"Plan title A": "curiosity", "Plan title B": "mystery"}   # was {} without a lock
+
+
+# ================================================================ phase 7 of docs/project-audit/ACTION_PLAN.md
+
+# ---------------------------------------------------------------- AUD-16: whole recent lessons, from enough viewers
+
+def _lessons(path, entries):
+    path.write_text("# Lessons log\n\nOne entry per video review.\n" + "".join(
+        f"\n## #{vid} Video {vid} (7d, 2026-11-1{vid})\n\n" + "\n".join(f"- {line}" for line in lines) + "\n"
+        for vid, lines in entries), encoding="utf-8")
+
+
+def _viewed(db, views):
+    vid = db.create_video(Status.PUBLISHED, pillar="p", title="t", premise="p", idea={})
+    db.save_metrics(vid, "7d", {"views": views})
+    return vid
+
+
+def test_the_writer_gets_whole_recent_lessons_from_enough_viewers(env):
+    from ytauto.stages import analytics
+    cfg, db, _ = env
+    big, small, newest = _viewed(db, 152), _viewed(db, 66), _viewed(db, 300)
+    long_line = "Open on the concrete problem, not the analogy. " * 50          # one entry of about 2,400 characters
+    _lessons(analytics.lessons_file(), [(big, [long_line]), (small, ["From 66 viewers."]), (newest, ["Newest lesson."])])
+    text = analytics.lessons_for_prompt(cfg, db)
+    assert "Newest lesson." in text and "From 66 viewers." not in text     # under analytics.min_views: left out
+    assert long_line.strip() not in text                                    # older one doesn't fit the 2,000 budget
+    cfg.settings["analytics"]["lessons_chars"] = 5000
+    text = analytics.lessons_for_prompt(cfg, db)
+    assert text.index(f"## #{big}") < text.index(f"## #{newest}")           # whole entries, in time order
+    assert long_line.strip() in text                                        # never cut mid-text
+    cfg.settings["analytics"]["lessons_entries"] = 1
+    assert f"## #{big}" not in analytics.lessons_for_prompt(cfg, db)
+
+
+def test_the_newest_entry_goes_in_whole_even_past_the_budget(env):
+    from ytauto.stages import analytics
+    cfg, db, _ = env
+    vid = _viewed(db, 152)
+    lesson = "A long but real lesson. " * 120                                # past 2,000 characters on its own
+    _lessons(analytics.lessons_file(), [(vid, [lesson])])
+    assert lesson.strip() in analytics.lessons_for_prompt(cfg, db)
+    assert "Lessons logged so far" in analytics.lessons_for_writer(cfg, db)
+
+
+def test_no_lessons_are_written_from_too_few_viewers(env, monkeypatch):
+    from ytauto.stages import analytics
+    cfg, db, _ = env
+    vid = db.create_video(Status.PUBLISHED, pillar="p", title="t", premise="p", idea={})
+    db.update(vid, youtube_id="yt1", publish_at="2026-11-01T15:00:00Z", metadata={})
+    db.save_metrics(vid, "7d", {"views": 66, "averageViewPercentage": 27.0})
+
+    class NoCalls:
+        def parse(self, **k):
+            pytest.fail("no lessons from 66 viewers")
+    path = analytics.review(cfg, db, db.get(vid), NoCalls())
+    assert "No lessons written: 66 views" in path.read_text(encoding="utf-8")
+    assert not analytics.lessons_file().exists()

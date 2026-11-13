@@ -90,8 +90,8 @@ status only with `db.set_status`; append-only history; additive schema changes o
 
 ## Limitations and technical debt (top items)
 
-Live status: [docs/project-audit/ISSUE_TRACKER.md](docs/project-audit/ISSUE_TRACKER.md) (33 issues, 28 fixed on
-2026-11-13); order of the rest: [ACTION_PLAN.md](docs/project-audit/ACTION_PLAN.md).
+Live status: [docs/project-audit/ISSUE_TRACKER.md](docs/project-audit/ISSUE_TRACKER.md) (33 issues, 30 fixed on
+2026-11-13; the rest accepted); order of the rest: [ACTION_PLAN.md](docs/project-audit/ACTION_PLAN.md).
 
 - A Vultr key was committed in `.env.example` (value now blanked; the key itself still needs rotating). AUD-01
 - Commands that change a video refuse while `run` holds `db/run.lock` (`__main__.WRITES`); add any new writing

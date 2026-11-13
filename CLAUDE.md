@@ -37,7 +37,7 @@ numbers (test counts, view counts) are history, not current state. The code and 
 | `config/style_guide.md` | writer, every rewrite and every judge prompt (`niche.py`) | Editing it changes how scripts are written and scored |
 | `docs/VIRALITY_CHECKLIST.md` | parsed by `stages/virality.py` | Keep the heading/item/gate format described in the file; IDs are stable, never reuse one; every `gate:` needs a check in code |
 | `docs/QUALITY_CHECKLIST.md` | `stages/review.py` reads the table rows (`\| ID \| Requirement \|`) for report names | Keep the table shape and IDs |
-| `docs/LESSONS.md` | appended by `stages/analytics.py`; its tail goes into brief and script prompts | Don't restructure; hand edits steer the writer |
+| `docs/LESSONS.md` | appended by `stages/analytics.py`; whole recent entries (videos with 100+ views) go into brief and script prompts | Keep the `## #<video id> ...` headings: entries are split on them; hand edits steer the writer |
 | `config/niche.yaml`, `config/settings.yaml`, `config/scoring_rubric.yaml` | validated at startup (`niche.py`, `config.settings_problems`, `config.rubric_problems`) | A bad value stops the program |
 
 ## Development

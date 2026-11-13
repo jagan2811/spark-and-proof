@@ -83,6 +83,16 @@ No database table, column or row changed; no setting changed.
   unused constants and imports.
 - 5 more tests; full suite 338 passed. No database change.
 
+### Phase 7 of the fix plan: your decisions
+
+- **Lessons reach the writer whole, recent and from enough viewers.** The brief and script prompts get whole
+  `docs/LESSONS.md` entries, newest first (`analytics.lessons_entries` 10, `analytics.lessons_chars` 2,000; the newest
+  qualifying entry always whole), only from videos with at least `analytics.min_views` (100) views. No lessons are
+  written below that floor. Before, the last 2,000 characters went in, cut mid-sentence (half of #4's entry).
+- **graphify hooks removed** from `.claude/settings.json` (graphify isn't installed; the file is back to its
+  pre-graphify content).
+- 3 more tests; full suite 341 passed.
+
 ## 2026-11-12
 
 - **10-minute videos are allowed**: `niche.yaml` `format.min_minutes` 12 to 10. The quality audit asks for flat

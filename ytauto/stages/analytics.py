@@ -4,6 +4,7 @@ digest that recalibrates the scorer. The pre-publish Virality Score is never cha
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
@@ -296,12 +297,47 @@ def lessons_for_writer(cfg: Config, db: DB) -> str:
                     + (f", {p['title_strategy']} title" if p.get("title_strategy") else "")
                     + (f"; opened with: \"{p['hook'][:120]}\"" if p["hook"] else "")
                     + (f"; steepest drop-offs: {'; '.join(p['drops'])}" if p["drops"] else ""))
-    log = lessons_file()
-    lessons = log.read_text(encoding="utf-8")[-2000:] if log.exists() else ""
+    lessons = lessons_for_prompt(cfg, db)
     if not rows and not lessons:
         return ""
     return ("MEASURED on YouTube (real viewers, small samples; these are results, not predictions):\n" + "\n".join(rows)
             + (f"\nLessons logged so far:\n{lessons}" if lessons else ""))
+
+
+LESSON_HEADING = re.compile(r"^## #(\d+)\b", re.M)
+
+
+def _latest_views(db: DB, video_id: int) -> int:
+    snaps = db.metrics(video_id)
+    latest = next((snaps[n] for n in reversed(list(SNAPSHOTS)) if n in snaps), {})
+    return int(latest.get("views") or 0)
+
+
+def lessons_for_prompt(cfg: Config, db: DB) -> str:
+    """The lessons the writer and the brief see (AUD-16): whole entries only, newest first, at most
+    analytics.lessons_entries of them within analytics.lessons_chars (the newest always goes in whole), and only
+    from videos with at least analytics.min_views views, so a lesson drawn from a handful of viewers never steers
+    the writer. Every entry stays in docs/LESSONS.md for you to read."""
+    log = lessons_file()
+    if not log.exists():
+        return ""
+    a = cfg.settings.get("analytics") or {}
+    budget, most = int(a.get("lessons_chars", 2000)), int(a.get("lessons_entries", 10))
+    min_views = diagnosis_limits(cfg)["min_views"]
+    text = log.read_text(encoding="utf-8")
+    starts = [m.start() for m in LESSON_HEADING.finditer(text)]
+    entries = [text[s:e].strip() for s, e in zip(starts, starts[1:] + [len(text)])]
+    kept, size = [], 0
+    for entry in reversed(entries):   # appended in time order, so the newest is last
+        if len(kept) >= most:
+            break
+        if _latest_views(db, int(LESSON_HEADING.match(entry)[1])) < min_views:
+            continue
+        if kept and size + len(entry) > budget:
+            break
+        kept.append(entry)
+        size += len(entry)
+    return "\n\n".join(reversed(kept))
 
 
 def review(cfg: Config, db: DB, v: dict, llm: LLM | None = None) -> Path:
@@ -361,7 +397,12 @@ def review(cfg: Config, db: DB, v: dict, llm: LLM | None = None) -> Path:
     path = cfg.video_dir(v["id"]) / "performance.md"
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
-    if llm and rows:
+    views = int((rows[-1][1].get("views") or 0) if rows else 0)
+    if llm and rows and views < diagnosis_limits(cfg)["min_views"]:   # too few viewers to learn from (AUD-16)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(f"\nNo lessons written: {views} views is under analytics.min_views "
+                    f"({diagnosis_limits(cfg)['min_views']}); a pattern from this few viewers would be noise.\n")
+    elif llm and rows:
         result = llm.parse(system="You review YouTube performance for an evidence-based science channel.",
                            prompt=("From this performance review, write 2-5 specific lessons for future videos (scripts, "
                                    "hooks, narration, editing, thumbnails): what to repeat and what to change. Only "

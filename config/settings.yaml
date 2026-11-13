@@ -124,6 +124,8 @@ analytics:                 # the funnel diagnosis refuses to conclude below thes
   min_impressions: 1000    # fewer impressions: CTR is noise
   ctr_floor: 4.0           # % CTR on enough impressions under which packaging is named
   min_hours: 48            # younger: YouTube is still testing the video
+  lessons_entries: 10      # docs/LESSONS.md entries the writer and brief see, newest first, whole entries only
+  lessons_chars: 2000      # ... within this many characters (the newest qualifying entry always goes in whole)
 
 assets:
   provider: pixabay        # pixabay | pexels | cards (cards is forced in DRY_RUN)

@@ -79,6 +79,7 @@ SETTING_LIMITS = [
     ("review", "min_audible_pauses", 0, 1), ("render", "max_shot_seconds", 1, 60), ("llm", "cli_timeout_minutes", 1, 120),
     ("analytics", "min_views", 1, 1_000_000), ("analytics", "min_impressions", 1, 10_000_000),
     ("analytics", "ctr_floor", 0, 100), ("analytics", "min_hours", 0, 672),
+    ("analytics", "lessons_entries", 0, 100), ("analytics", "lessons_chars", 0, 50_000),
 ]
 
 
