@@ -14,7 +14,6 @@ class Status:
     BRIEF_APPROVED = "BRIEF_APPROVED"
     SCRIPT_READY = "SCRIPT_READY"            # scored, waiting for checkpoint 2
     SCRIPT_APPROVED = "SCRIPT_APPROVED"
-    RENDERED = "RENDERED"
     QA_FAILED = "QA_FAILED"
     READY_FOR_REVIEW = "READY_FOR_REVIEW"    # QA passed, waiting for checkpoint 3
     FINAL_APPROVED = "FINAL_APPROVED"

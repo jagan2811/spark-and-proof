@@ -74,6 +74,11 @@ SETTING_LIMITS = [
     ("render", "width", 16, 7680), ("render", "height", 16, 4320),
     ("visuals", "min_relevance", 1, 100), ("visuals", "min_subject", 0, 10), ("visuals", "min_accuracy", 0, 10),
     ("visuals", "max_prompt_repairs", 0, 5), ("visuals", "max_clip_attempts", 1, 10), ("visuals", "clip_frames", 2, 12),
+    ("review", "max_fallback_share", 0, 1), ("review", "max_card_share", 0, 1), ("review", "min_varied_pace", 0, 1),
+    ("review", "max_slow_share", 0, 1), ("review", "pause_seconds", 0.1, 5), ("review", "pauses_per_minute", 0, 10),
+    ("review", "min_audible_pauses", 0, 1), ("render", "max_shot_seconds", 1, 60), ("llm", "cli_timeout_minutes", 1, 120),
+    ("analytics", "min_views", 1, 1_000_000), ("analytics", "min_impressions", 1, 10_000_000),
+    ("analytics", "ctr_floor", 0, 100), ("analytics", "min_hours", 0, 672),
 ]
 
 

@@ -16,8 +16,8 @@ import numpy as np
 
 from ..config import ROOT
 
+# Downloaded by hand (README): huggingface.co/onnx-community/depth-anything-v2-small, file onnx/model.onnx.
 DEPTH_MODEL = ROOT / "models" / "depth" / "depth_anything_v2_small.onnx"
-DEPTH_URL = "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx"
 NEAR_GAIN = 1.3     # how much faster than the background the nearest things grow while zooming
 DRIFT = 0.12        # sideways drift of near things, as a share of the frame width per unit of zoom
 MEAN, STD = np.array([0.485, 0.456, 0.406], np.float32), np.array([0.229, 0.224, 0.225], np.float32)

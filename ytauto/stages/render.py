@@ -16,13 +16,14 @@ from ..media_tools import ffmpeg, loudnorm_filter, measure_loudness
 from ..schemas import Script
 from . import parallax
 
-MAX_SHOT_SECONDS = 5.0   # cut at least this often to keep visual pace up
+MAX_SHOT_SECONDS = 5.0   # default; render.max_shot_seconds in settings.yaml (cut at least this often)
 # Photo and video clips must share codec settings and timescale so concat can copy them.
 CLIP_CODEC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-video_track_timescale", "15360"]
 
 
-def storyboard(script: Script, timings: dict) -> list[dict]:
-    """One or more shots per script line, each spanning part of that line's spoken time."""
+def storyboard(script: Script, timings: dict, max_shot_seconds: float = MAX_SHOT_SECONDS) -> list[dict]:
+    """One or more shots per script line, each spanning part of that line's spoken time, none longer than
+    `max_shot_seconds` (pass render.max_shot_seconds; produce and rescore must agree, so both read the setting)."""
     lines = script.lines()
     section_of = [s_i for s_i, sec in enumerate(script.sections) for _ in sec.lines]
     shots = []
@@ -33,7 +34,7 @@ def storyboard(script: Script, timings: dict) -> list[dict]:
         start = 0.0 if i == 0 else t["start"]
         sting = at and start <= at["start"] < end   # the intro sits between this line and the next
         span = max((at["start"] if sting else end) - start, 0.5)
-        n = max(1, math.ceil(span / MAX_SHOT_SECONDS))
+        n = max(1, math.ceil(span / max_shot_seconds))
         for k in range(n):
             shots.append({"line": i, "section": section_of[i], "visual": lines[i].visual, "variant": k,
                           "label": lines[i].on_screen_text if k == 0 else "",
@@ -162,6 +163,10 @@ def zoom_plan(shots: list[dict]) -> dict[int, tuple[float, float]]:
             t += d
         run_no, i = run_no + 1, j + 1
     return plan
+
+
+def shot_seconds(cfg: Config) -> float:
+    return float(cfg.settings["render"].get("max_shot_seconds") or MAX_SHOT_SECONDS)
 
 
 def _pick_music(cfg: Config) -> Path | None:

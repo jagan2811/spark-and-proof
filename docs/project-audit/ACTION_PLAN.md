@@ -171,6 +171,11 @@ only 1 of 232 calls was a malformed answer. Instead, every call is now labelled 
 
 ## Phase 6: structure (after phase 2)
 
+**Done 2026-11-13.** `produce` split into steps sharing a `_Production` (99 lines left, the footage rounds); one
+retry policy; dead code removed; thresholds in `settings.yaml` with today's values. Splitting `scorer.py`, `assets.py`
+and `virality.py` further is left for when each is next edited. The split surfaced AUD-33 (title strategies recorded
+only for locked titles), fixed. Not done as separate commits per item: they are one uncommitted change for you to review.
+
 | Item | Steps | Size |
 |---|---|---|
 | AUD-14 `produce` | Extract `package`, `judge`, `revise_or_fail`, the footage loop into module functions taking a small `ProduceState` dataclass; no behaviour change; diff-test with the dry run end to end | L |

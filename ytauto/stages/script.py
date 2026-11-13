@@ -6,7 +6,6 @@ import uuid
 import difflib
 import json
 import re
-from pathlib import Path
 
 from .. import niche
 from ..config import Config
@@ -121,10 +120,6 @@ def _with_outro(cfg: Config, script: Script) -> Script:
         last.append(ScriptLine(narration=outro, visual="spark of light in darkness", on_screen_text="Subscribe for more",
                                pace="slow", pause_after=0.3))
     return script
-
-
-def _target_words(cfg: Config) -> int:
-    return niche.word_targets(cfg)["target"]
 
 
 def write(cfg: Config, llm: LLM, video: dict, brief: Brief | None = None, lessons: str = "", research: str = "",
@@ -299,13 +294,6 @@ def literal_visuals(cfg: Config, llm: LLM, script: Script) -> int:
             all_lines[f.line].visual = f.visual.strip()
             changed += 1
     return changed
-
-
-def flow_requests(cfg: Config, llm: LLM, script: Script, lines: list[int], out: Path) -> None:
-    """Google Flow prompts for lines with no relevant stock clip, through scene cards and the relevance check
-    (stages/visual_plan.py). Kept for callers of the old name."""
-    from . import visual_plan
-    visual_plan.request_clips(cfg, llm, script, lines, out.parent.parent, FLOW_STYLE)
 
 
 def spoken(text: str, pronunciations) -> str:

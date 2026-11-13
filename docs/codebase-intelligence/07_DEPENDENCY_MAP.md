@@ -82,7 +82,7 @@ Risk: moving any of these imports to module level creates an `ImportError` at st
 
 | Module | Why it is a hotspot |
 |---|---|
-| `pipeline.produce` (≈250 lines) | One function with nested closures (`package`, `judge`, `revise_or_fail`, `save_review`) sharing mutable state (`meta`, `shots`, `credits`, `background`, `log`). Holds packaging, footage, judging, rendering, Shorts (AUDIT F22, open). |
+| `pipeline.produce` (≈250 lines until 2026-11-13; now 99, with `_prepare`, `_package`, `_judge`, `_revise_or_fail` beside it) | One function with nested closures (`package`, `judge`, `revise_or_fail`, `save_review`) sharing mutable state (`meta`, `shots`, `credits`, `background`, `log`). Holds packaging, footage, judging, rendering, Shorts (AUDIT F22, open). |
 | `stages/scorer.py` (1,195 lines) | Judges, fact check, audit, packaging review, code rules, rewrite loop and report in one module; imported by 6 modules; others call its private helpers (`virality` uses `scorer._numbered`). |
 | `stages/assets.py` (1,092 lines) | Five stock sources, planning, vision vetting, downloads, licence registry, label rendering, shot picking; imported by 8 modules (fonts and `load_image` live here). |
 | `stages/virality.py` (806 lines) | Checklist parser, judges, consensus, 8 gates, report, rescore; depends on 9 modules. |
@@ -94,7 +94,7 @@ Risk: moving any of these imports to module level creates an `ImportError` at st
 |---|---|
 | Call Claude | `llm.LLM.parse` with a `schemas` model and a `fake=` |
 | Run several Claude calls at once | `llm.parallel_map(cfg, fn, items)` |
-| Retry an evaluation and validate it | `scorer.attempt(cfg, name, fn, problems)` |
+| Retry an evaluation and validate it | `scorer.attempt(cfg, name, fn, problems, retries=None)` (virality passes its own count) |
 | ffmpeg / probe / duration / loudness | `media_tools` |
 | Image open without file locks (Windows) | `assets.load_image`; fonts `assets.font` |
 | Channel rules as prompt text | `niche.*_text`, `niche.style_guide` |

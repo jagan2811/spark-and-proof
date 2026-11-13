@@ -213,4 +213,5 @@ Per-video files in `media/<id>/`: the working files, `_review/` (reviews, plans,
 
 ## Known limits
 
-See the open items in [AUDIT_REPORT.md](AUDIT_REPORT.md): `produce` is one long function. `NEEDS_HUMAN` remains only for videos from before the three statuses existed.
+See [docs/project-audit/ISSUE_TRACKER.md](docs/project-audit/ISSUE_TRACKER.md) for what is still open. `produce` is split into steps
+(`_prepare`, `_package`, `_judge`, `_revise_or_fail`) sharing one `_Production`. `NEEDS_HUMAN` remains only for videos from before the three statuses existed.

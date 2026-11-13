@@ -2,15 +2,8 @@
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 from pathlib import Path
-
-
-def require_ffmpeg() -> None:
-    for tool in ("ffmpeg", "ffprobe"):
-        if not shutil.which(tool):
-            raise RuntimeError(f"{tool} not found on PATH; install ffmpeg (https://www.gyan.dev/ffmpeg/builds/)")
 
 
 # Longest any single ffmpeg/ffprobe call may take. The slowest real step (mixing and levelling an 18-minute video)

@@ -225,12 +225,18 @@ def _audible_pauses(voice: Path) -> int:
     return len(re.findall(r"silence_end", proc.stderr))
 
 
+# docs/QUALITY_CHECKLIST.md thresholds; settings.yaml `review` overrides them (validated in config.SETTING_LIMITS).
+CHECK_DEFAULTS = {"max_fallback_share": 0.05, "max_card_share": 0.02, "min_varied_pace": 0.15, "max_slow_share": 0.35,
+                  "pause_seconds": 0.8, "pauses_per_minute": 0.5, "min_audible_pauses": 0.8}
+
+
 def checklist(cfg: Config, script: Script, score: float | None, timings: dict, shots: list[dict], meta: dict,
               qa_report: dict, shot_issues: list[dict], thumb_issues: list[dict], d: Path, rendered: bool = True) -> dict:
     """Every item of docs/QUALITY_CHECKLIST.md: {"passed", "items": [{"id", "ok", "detail"}]}. Before the render
     (`rendered` False), the items only the finished file can answer are left out."""
     items = []
     qa = {c["name"]: c for c in qa_report["checks"]}
+    lim = CHECK_DEFAULTS | {k: v for k, v in (cfg.settings.get("review") or {}).items() if k in CHECK_DEFAULTS}
 
     def add(item_id: str, ok: bool, detail: str) -> None:
         items.append({"id": item_id, "ok": bool(ok), "detail": detail})
@@ -254,13 +260,13 @@ def checklist(cfg: Config, script: Script, score: float | None, timings: dict, s
     add("N1", v["provider"] != "kokoro" or v["kokoro_voice"] == "bm_george", f"{v['provider']} / {v.get('kokoro_voice')}")
     paces = collections.Counter(l.pace for l in lines)
     varied, slow = 1 - paces["normal"] / len(lines), paces["slow"] / len(lines)
-    add("N2", set(paces) <= {"slow", "normal", "fast"} and varied >= 0.15 and slow <= 0.35,
+    add("N2", set(paces) <= {"slow", "normal", "fast"} and varied >= lim["min_varied_pace"] and slow <= lim["max_slow_share"],
         f"{varied:.0%} of lines slow or fast, {slow:.0%} slow")
-    planned = sum(l.pause_after >= 0.8 for l in lines)
+    planned = sum(l.pause_after >= lim["pause_seconds"] for l in lines)
     heard = _audible_pauses(d / "voice.mp3")
     minutes = timings["duration"] / 60
-    add("N3", planned >= minutes / 2 and heard >= 0.8 * planned,
-        f"{planned} planned pauses of 0.8 s+ ({planned / minutes:.1f}/min), {heard} audible")
+    add("N3", planned >= minutes * lim["pauses_per_minute"] and heard >= lim["min_audible_pauses"] * planned,
+        f"{planned} planned pauses of {lim['pause_seconds']:g} s+ ({planned / minutes:.1f}/min), {heard} audible")
 
     add("A1", *qa_ok("audio_continuity"))
     add("A2", *qa_ok("dead_air"))
@@ -274,8 +280,8 @@ def checklist(cfg: Config, script: Script, score: float | None, timings: dict, s
     off = [i for i in shot_issues if i["problem"] == "off_topic"]
     own_off = [i for i in off if shots[i["shot"]].get("origin") == "own"]
     held_off = len(off) - len(own_off)
-    add("P3", not own_off and held_off <= 0.05 * len(shots),
-        f"{len(own_off)} off-topic shot(s) with their own footage, {held_off} using fallback footage (max {int(0.05 * len(shots))})"
+    add("P3", not own_off and held_off <= lim["max_fallback_share"] * len(shots),
+        f"{len(own_off)} off-topic shot(s) with their own footage, {held_off} using fallback footage (max {int(lim['max_fallback_share'] * len(shots))})"
         + (": " + "; ".join(f"#{i['shot']} {i['detail']}" for i in own_off[:6]) if own_off else ""))
     for item_id, problems, what in (("P4", {"cutout"}, "cut-out/glitch"),
                                     ("P5", {"illustration", "people", "animal", "other"}, "illustration/people/animal/other")):
@@ -290,7 +296,7 @@ def checklist(cfg: Config, script: Script, score: float | None, timings: dict, s
                  and shots[i].get("still") and shots[i].get("still") == shots[i + 1].get("still"))
     add("P7", smooth, "repeated stills share one continuous move; stills get 3D motion" if cfg.settings["render"].get("parallax") and parallax.available() else "repeated stills share one continuous zoom; stills upscaled 4x before zooming")
     cards = sum(1 for s in shots if s.get("origin") == "card")
-    add("P8", cards <= 0.02 * len(shots), f"{cards} title card(s) in {len(shots)} shots")
+    add("P8", cards <= lim["max_card_share"] * len(shots), f"{cards} title card(s) in {len(shots)} shots")
 
     labelled = [i for i, s in enumerate(shots) if s["label"]]
     styles = (json.loads((d / "stock_plan.json").read_text(encoding="utf-8")).get("styles", {})

@@ -70,6 +70,19 @@ No database table, column or row changed; no setting changed.
 - Two lines a test script of this audit had written to the real log were removed (backup kept outside the project).
 - 4 more tests; full suite 333 passed.
 
+### Phase 6 of the fix plan: structure
+
+- **`pipeline.produce` is split into steps** (`_prepare`, `_package`, `_judge`, `_revise_or_fail`, `_save_review`) sharing
+  one `_Production`; `produce` keeps the footage rounds (≈250 → 99 lines). No behaviour change apart from the next item.
+- **Fixed while splitting:** title strategies are recorded for every video, not only when you lock a title, so
+  results by strategy reach analytics and the title planner (#1 and #4 had none).
+- **One retry policy** for every evaluation (`scorer.attempt` with an optional retry count); `scorer.numbered` is public.
+- **Thresholds moved to `settings.yaml`** with today's values and validated ranges: `review` (checklist P3, P8, N2,
+  N3), new `analytics` section (diagnosis floors), `render.max_shot_seconds`, `llm.cli_timeout_minutes`.
+- **Dead code removed**: `Status.RENDERED`, `require_ffmpeg`, `script.flow_requests`, `script._target_words` and
+  unused constants and imports.
+- 5 more tests; full suite 338 passed. No database change.
+
 ## 2026-11-12
 
 - **10-minute videos are allowed**: `niche.yaml` `format.min_minutes` 12 to 10. The quality audit asks for flat

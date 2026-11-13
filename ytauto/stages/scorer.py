@@ -349,11 +349,12 @@ def _mmss(t: float) -> str:
 
 # ---------------------------------------------------------------- AI evaluations: one retry policy for all
 
-def attempt(cfg: Config, name: str, call: Callable[[], T], problems: Callable[[T], list[str]] | None = None
-            ) -> tuple[T | None, str]:
-    """Run one AI evaluation with scoring.judge_retries retries. An answer counts only when `problems(answer)` is
-    empty; errors, timeouts, invalid JSON and incomplete answers are retried, then returned as a failure reason."""
-    tries = 1 + max(0, int(scoring(cfg)["judge_retries"]))
+def attempt(cfg: Config, name: str, call: Callable[[], T], problems: Callable[[T], list[str]] | None = None,
+            retries: int | None = None) -> tuple[T | None, str]:
+    """Run one AI evaluation with `retries` retries (default scoring.judge_retries; the virality checks pass
+    virality.judge_retries). An answer counts only when `problems(answer)` is empty; errors, timeouts, invalid JSON and
+    incomplete answers are retried, then returned as a failure reason. The one retry policy for every evaluation."""
+    tries = 1 + max(0, int(scoring(cfg)["judge_retries"] if retries is None else retries))
     last = ""
     for _ in range(tries):
         try:
@@ -370,7 +371,7 @@ def attempt(cfg: Config, name: str, call: Callable[[], T], problems: Callable[[T
 
 # ---------------------------------------------------------------- the judge
 
-def _numbered(script: Script) -> str:
+def numbered(script: Script) -> str:
     rows, i = [], 0
     for sec in script.sections:
         for l in sec.lines:
@@ -395,7 +396,7 @@ def judge_once(cfg: Config, llm: LLM, script: Script) -> ScoreCard:
     prompt = (f"Channel: {cfg.niche['channel_name']}. {niche.positioning_text(cfg.niche)}\nChannel audience: "
               f"{niche.audience_text(cfg.niche)}\n\nCriteria (score every one, use these exact names):\n"
               f"{rubric}\n\nTitle: {script.title}\nThumbnail text: {script.thumbnail_text}\n\nScript (line number, "
-              f"[section], narration | visual note | on-screen text):\n{_numbered(script)}")
+              f"[section], narration | visual note | on-screen text):\n{numbered(script)}")
     return llm.parse(system=system, prompt=prompt, schema=ScoreCard, effort=_effort(cfg), fake=lambda: _fake_card(cfg, script))
 
 
@@ -543,7 +544,7 @@ def verify_claims(cfg: Config, llm: LLM, script: Script, evidence: str) -> Claim
               "what will happen, a preprint not called one). Skip opinions, questions and the channel outro.\n\n"
               + niche.evidence_text(cfg.niche) + "\n\nEvidence:\n"
               + evidence + f"\n\nTitle: {script.title}\nThumbnail text: {script.thumbnail_text}\n\nScript lines:\n"
-              + _numbered(script))
+              + numbered(script))
     return llm.parse(system="You are a fact checker. You did not write this script.", prompt=prompt,
                      schema=ClaimVerification, effort=_effort(cfg), fake=lambda: _fake_claims(script))
 

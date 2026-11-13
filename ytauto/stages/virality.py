@@ -33,7 +33,7 @@ from pydantic import ValidationError
 
 from .. import publishing
 from ..config import ROOT, Config
-from ..llm import LLM, LLMError, parallel_map
+from ..llm import LLM, parallel_map
 from ..schemas import ItemVerdict, Script, ViralityReview
 from . import assets, evidence, licensing
 from . import brief as brief_stage
@@ -47,7 +47,6 @@ FIXERS = {"script", "packaging", "production", "research", "human"}
 NA_CONDITIONS = {"no music"}            # the only conditions under which an item may be not applicable
 GATE_ITEMS = {"honest": ["B7"]}         # checklist items a gate depends on (validated to exist)
 QUALITY_ITEMS = {"honest": ["K2"], "technical": ["A1", "A2", "A3", "P1", "P2"], "settings": ["K1", "K2", "K3", "K4"]}
-AFTER_RENDER_GATES = {"inspected", "technical"}
 PASS, FAIL, REVIEW, PENDING, ERROR = "PASS", "FAIL", "NEEDS_HUMAN_REVIEW", "PENDING", "ERROR"
 
 
@@ -262,19 +261,8 @@ def run_problems(review: ViralityReview, ids: list[str]) -> list[str]:
 
 
 def _attempt(cfg: Config, name: str, call: Callable, problems: Callable | None = None) -> tuple[object, str]:
-    tries = 1 + max(0, int(_vset(cfg)["judge_retries"]))
-    last = ""
-    for _ in range(tries):
-        try:
-            result = call()
-        except (LLMError, ValidationError) as e:
-            last = f"{type(e).__name__}: {e}"
-            continue
-        bad = problems(result) if problems else []
-        if not bad:
-            return result, ""
-        last = "invalid answer: " + "; ".join(bad)
-    return None, f"{name} failed after {tries} tries ({last[:300]})"
+    """scorer.attempt (the one retry policy) with the virality checks' own retry count."""
+    return scorer.attempt(cfg, name, call, problems, retries=int(_vset(cfg)["judge_retries"]))
 
 
 def consensus(item: dict, verdicts: list[ItemVerdict]) -> dict:
@@ -433,7 +421,7 @@ def gate_facts(x: Ctx) -> tuple[str, str, str]:
         return REVIEW, "NOT_CHECKED: no brief or research dossier to check the claims against", "check the facts yourself or add research"
     # The check reads only the evidence, title, thumbnail text and script lines: unchanged inputs reuse the last answer
     # (the biggest single call, and re-run on every restart).
-    key = hashlib.sha1("\n".join([src, x.script.title, x.script.thumbnail_text, scorer._numbered(x.script)]).encode("utf-8")).hexdigest()
+    key = hashlib.sha1("\n".join([src, x.script.title, x.script.thumbnail_text, scorer.numbered(x.script)]).encode("utf-8")).hexdigest()
     cache = x.d / "_review" / "claims_cache.json"
     got = None
     try:
@@ -770,7 +758,7 @@ def rescore(cfg: Config, db, llm: LLM, video_id: int) -> Path:
     if problems:
         raise ValueError(f"Can't rescore video {video_id}: " + "; ".join(problems))
     script = Script.model_validate(v["script"])
-    shots = render.storyboard(script, v["timings"])
+    shots = render.storyboard(script, v["timings"], render.shot_seconds(cfg))
     rows = json.loads(record.read_text(encoding="utf-8"))
     if len(rows) != len(shots):
         raise ValueError(f"Can't rescore video {video_id}: the storyboard has {len(shots)} shots but the render recorded "

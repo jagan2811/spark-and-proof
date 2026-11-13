@@ -142,16 +142,26 @@ MIN_IMPRESSIONS = 1000   # fewer impressions than this: CTR is noise
 CTR_FLOOR = 4.0          # % on 1,000+ impressions: below this the packaging is worth working on (YouTube puts most
                          # channels between 2% and 10%; it varies with traffic source, so this flags, never proves)
 MIN_HOURS = 48           # younger than this: YouTube is still testing the video
+# The four above are defaults; settings.yaml `analytics` overrides them (diagnosis_limits).
+
+
+def diagnosis_limits(cfg: Config) -> dict:
+    a = cfg.settings.get("analytics") or {}
+    return {"min_views": a.get("min_views", MIN_VIEWS), "min_impressions": a.get("min_impressions", MIN_IMPRESSIONS),
+            "ctr_floor": a.get("ctr_floor", CTR_FLOOR), "min_hours": a.get("min_hours", MIN_HOURS)}
 
 
 def _at(curve: list, ratio: float) -> float | None:
     return min(curve, key=lambda r: abs(r[0] - ratio))[1] if curve else None
 
 
-def diagnose(v: dict, m: dict | None, studio: dict | None = None, now: datetime | None = None) -> dict:
+def diagnose(v: dict, m: dict | None, studio: dict | None = None, now: datetime | None = None,
+             limits: dict | None = None) -> dict:
     """Where in the funnel this video is losing people, with the evidence and how sure we can be. Uses only measured
     numbers; anything missing is reported as missing, and small samples are named as such instead of concluded on."""
     now = now or datetime.now(timezone.utc)
+    lim = {"min_views": MIN_VIEWS, "min_impressions": MIN_IMPRESSIONS, "ctr_floor": CTR_FLOOR,
+           "min_hours": MIN_HOURS} | (limits or {})
     out = {"stages": [], "evidence": [], "unknown": [], "confidence": "low"}
     if not m:
         out["unknown"].append("no analytics snapshot yet")
@@ -159,7 +169,7 @@ def diagnose(v: dict, m: dict | None, studio: dict | None = None, now: datetime 
     published = datetime.fromisoformat(v["publish_at"].replace("Z", "+00:00")) if v.get("publish_at") else None
     hours = (now - published).total_seconds() / 3600 if published else None
     views = m.get("views")
-    if hours is not None and hours < MIN_HOURS:
+    if hours is not None and hours < lim["min_hours"]:
         out["unknown"].append(f"only {hours:.0f} hours old: YouTube is still testing it; nothing can be concluded yet")
         return out
     imp = (studio or {}).get("impressions") or m.get("videoThumbnailImpressions")
@@ -167,14 +177,14 @@ def diagnose(v: dict, m: dict | None, studio: dict | None = None, now: datetime 
     if imp is None:
         out["unknown"].append("impressions and CTR: not available from the API for this channel; read them in YouTube Studio "
                               "(Analytics > Reach) and record them with: python -m ytauto studio " + str(v["id"]))
-    elif imp < MIN_IMPRESSIONS:
+    elif imp < lim["min_impressions"]:
         out["stages"].append("A. distribution")
         out["evidence"].append(f"only {imp:,} impressions: YouTube showed it to very few people, so CTR ({ctr}%) is too small a sample to judge")
     elif ctr is not None:
         out["evidence"].append(f"{imp:,} impressions at {ctr:.1f}% CTR")
-        if ctr < CTR_FLOOR:
+        if ctr < lim["ctr_floor"]:
             out["stages"].append("B. packaging")
-            out["evidence"].append(f"CTR {ctr:.1f}% is under {CTR_FLOOR:g}% on enough impressions to count: the title and "
+            out["evidence"].append(f"CTR {ctr:.1f}% is under {lim['ctr_floor']:g}% on enough impressions to count: the title and "
                                    "thumbnail aren't earning the click often enough")
     src = m.get("traffic_sources") or {}
     total = sum(src.values()) or 0
@@ -187,7 +197,7 @@ def diagnose(v: dict, m: dict | None, studio: dict | None = None, now: datetime 
             out["stages"].append("A. distribution")
             out["evidence"].append(f"search brings {search:.0%} of views: the title and topic aren't matching what people search for")
     rel = m.get("relative_retention") or []
-    if views is not None and views < MIN_VIEWS:
+    if views is not None and views < lim["min_views"]:
         out["unknown"].append(f"retention from only {views} views: too few to trust the curve's shape")
     if rel:
         early, mid = _at(rel, 0.1), _at(rel, 0.5)
@@ -200,7 +210,7 @@ def diagnose(v: dict, m: dict | None, studio: dict | None = None, now: datetime 
     if m.get("averageViewPercentage") is not None:
         out["evidence"].append(f"average viewed {m['averageViewPercentage']:.0f}%")
     out["stages"] = list(dict.fromkeys(out["stages"]))
-    out["confidence"] = "medium" if (views or 0) >= MIN_VIEWS and imp and imp >= MIN_IMPRESSIONS else "low"
+    out["confidence"] = "medium" if (views or 0) >= lim["min_views"] and imp and imp >= lim["min_impressions"] else "low"
     return out
 
 
@@ -341,7 +351,7 @@ def review(cfg: Config, db: DB, v: dict, llm: LLM | None = None) -> Path:
             out += ["", "Steepest drop-offs:"] + [f"- {d}" for d in _drops(m["retention"], v["timings"], lines)]
         out.append("")
     if rows:
-        dx = diagnose(v, rows[-1][1], meta.get("studio"))
+        dx = diagnose(v, rows[-1][1], meta.get("studio"), limits=diagnosis_limits(cfg))
         out += ["## Where it loses people (funnel diagnosis)", "",
                 f"Stages to look at: {', '.join(dx['stages']) or 'none clearly'} (confidence: {dx['confidence']})", ""]
         out += [f"- {e}" for e in dx["evidence"]] + [f"- Unknown: {u}" for u in dx["unknown"]] + [""]

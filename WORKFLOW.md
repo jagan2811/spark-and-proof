@@ -99,6 +99,10 @@ The file is checked at startup; a wrong type or a value outside its range stops 
 | `virality.auto_revise_rounds` | 0 | Keep 0: an approved script is never rewritten automatically |
 | `virality.judge_runs` | 3 | Independent checklist runs, decided by majority; a tie counts as fail, and on a critical item goes to you |
 | `review.max_rounds` | 4 | Footage rounds: review, swap rejects, review what changed |
+| `review.max_fallback_share`, `max_card_share`, `min_varied_pace`, `max_slow_share`, `pause_seconds`, `pauses_per_minute`, `min_audible_pauses` | 0.05, 0.02, 0.15, 0.35, 0.8, 0.5, 0.8 | Quality checklist P3, P8, N2 and N3 thresholds (docs/QUALITY_CHECKLIST.md) |
+| `analytics.min_views`, `min_impressions`, `ctr_floor`, `min_hours` | 100, 1000, 4.0, 48 | Below these the funnel diagnosis refuses to conclude (docs/ANALYTICS_FEEDBACK.md) |
+| `render.max_shot_seconds` | 5.0 | A cut at least this often |
+| `llm.cli_timeout_minutes` | 15 | A Claude Code call still running after this is an error |
 | `pipeline.max_stage_failures` | 3 | Failures in a row before a stage is paused |
 
 ### Speed (`llm`, `render`)

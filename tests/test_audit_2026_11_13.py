@@ -735,3 +735,137 @@ def test_the_calls_command_sums_the_log_by_video_and_stage(env, monkeypatch, tmp
     cli.main()
     out = capsys.readouterr().out
     assert "    -  -" in out and "ScoreCard" in out                       # lines from before the labels
+
+
+# ================================================================ phase 6 of docs/project-audit/ACTION_PLAN.md
+
+# ---------------------------------------------------------------- AUD-23: thresholds are settings, with today's values
+
+def test_the_new_settings_ship_with_todays_values_and_are_validated(env):
+    from ytauto import config
+    from ytauto.stages import analytics, render, review
+    cfg, _, _ = env
+    s = cfg.settings
+    assert {k: s["review"][k] for k in review.CHECK_DEFAULTS} == review.CHECK_DEFAULTS     # nothing changed by moving
+    assert analytics.diagnosis_limits(cfg) == {"min_views": analytics.MIN_VIEWS, "min_impressions": analytics.MIN_IMPRESSIONS,
+                                               "ctr_floor": analytics.CTR_FLOOR, "min_hours": analytics.MIN_HOURS}
+    assert render.shot_seconds(cfg) == render.MAX_SHOT_SECONDS and s["llm"]["cli_timeout_minutes"] * 60 == 15 * 60
+    bad = {**s, "review": {**s["review"], "max_card_share": 2}, "render": {**s["render"], "max_shot_seconds": 0},
+           "analytics": {"min_views": "many"}}
+    problems = " ".join(config.settings_problems(bad))
+    assert "review.max_card_share is 2" in problems and "render.max_shot_seconds is 0" in problems
+    assert "analytics.min_views must be a number" in problems
+
+
+def test_changing_a_threshold_changes_the_behaviour(env, monkeypatch):
+    import json
+    from ytauto import llm as llm_mod
+    from ytauto.stages import analytics, render
+    from tests.test_pipeline import _good
+    cfg, _, _ = env
+    script = _good(cfg)
+    timings = {"duration": 60.0, "lines": [{"start": 12.0 * i} for i in range(len(script.lines()))]}
+    default = len(render.storyboard(script, timings, render.shot_seconds(cfg)))
+    cfg.settings["render"]["max_shot_seconds"] = 2.0
+    assert len(render.storyboard(script, timings, render.shot_seconds(cfg))) > default    # shorter shots, more of them
+    now = datetime(2026, 11, 11, 18, tzinfo=timezone.utc)
+    v, m = {"id": 1, "publish_at": "2026-11-01T15:00:00Z"}, {"views": 40, "relative_retention": []}
+    assert any("only 40 views" in u for u in analytics.diagnose(v, m, None, now, analytics.diagnosis_limits(cfg))["unknown"])
+    cfg.settings["analytics"] = {"min_views": 20}
+    assert not any("views" in u for u in analytics.diagnose(v, m, None, now, analytics.diagnosis_limits(cfg))["unknown"])
+    cfg.settings["llm"]["cli_timeout_minutes"] = 3
+
+    def slow(args, **kw):
+        assert kw["timeout"] == 180
+        raise subprocess.TimeoutExpired(args, 180)
+    monkeypatch.setattr(llm_mod.subprocess, "run", slow)
+    client = llm_mod.LLM.__new__(llm_mod.LLM)
+    client.cfg, client.model, client.provider, client.client, client.cli = cfg, "m", "claude_code", None, "claude.exe"
+    from ytauto.schemas import VideoMetadata
+    with pytest.raises(llm_mod.LLMError, match="within 3 minutes"):
+        client._parse_cli("s", "p", VideoMetadata, "m")
+
+
+# ---------------------------------------------------------------- AUD-14: produce in steps; AUD-33: title strategies
+
+def _production(cfg, db, llm, tmp_path, live=True):
+    from ytauto import pipeline
+    from tests.test_pipeline import _good
+    cfg = dataclasses.replace(cfg, dry_run=not live)
+    script = _good(cfg)
+    vid = db.create_video(Status.SCRIPT_APPROVED, pillar="how_it_works", title="t", premise="p", idea={},
+                          script=script.model_dump())
+    d = cfg.video_dir(vid)
+    (d / "_review").mkdir(parents=True, exist_ok=True)
+    n = len(script.lines())
+    timings = {"duration": 10.0 * n, "lines": [{"index": i, "section": 0, "start": 10.0 * i, "end": 10.0 * i + 9} for i in range(n)]}
+    return cfg, pipeline._Production(cfg, db, llm, db.get(vid), d, script, "sha", timings, [], d / "thumb_bg.jpg")
+
+
+def _stub_footage(monkeypatch, held_lines=()):
+    from ytauto import pipeline
+
+    def make_shots(cfg, shots, d, llm, topic=""):
+        for s in shots:
+            s["origin"], s["source_key"] = ("held" if s["line"] in held_lines else "own"), f"clip{s['line']}"
+        return []
+    monkeypatch.setattr(pipeline.visual_plan, "check_new_clips", lambda *a: {})
+    monkeypatch.setattr(pipeline.assets, "make_shots", make_shots)
+    monkeypatch.setattr(pipeline.script_stage, "revisualize", lambda *a: 0)
+    monkeypatch.setattr(pipeline.review, "footage", lambda *a: [])
+    monkeypatch.setattr(pipeline.render, "render", lambda *a: pytest.fail("nothing may be rendered on this path"))
+
+
+def test_live_produce_asks_for_flow_clips_when_stock_cant_show_a_line(env, monkeypatch, tmp_path):
+    from ytauto import pipeline
+    cfg, db, llm = env
+    live, p = _production(cfg, db, llm, tmp_path)
+    monkeypatch.setattr(pipeline, "_prepare", lambda *a: p)
+    _stub_footage(monkeypatch, held_lines={2})
+    asked = []
+    monkeypatch.setattr(pipeline.visual_plan, "request_clips",
+                        lambda cfg_, llm_, script, need, d, style: asked.append(need) or {i: {"approved": True} for i in need})
+    assert pipeline.produce(live, db, llm, p.video) is False
+    assert asked == [[2]] and db.get(p.video["id"])["status"] == Status.CLIPS_NEEDED
+    assert (p.d / "_review" / "shots.json").exists()                     # what each shot used is saved for you
+
+
+def test_live_produce_stops_before_rendering_when_the_planned_shots_fail(env, monkeypatch, tmp_path):
+    from ytauto import pipeline
+    cfg, db, llm = env
+    live, p = _production(cfg, db, llm, tmp_path)
+    monkeypatch.setattr(pipeline, "_prepare", lambda *a: p)
+    _stub_footage(monkeypatch)
+    judged = []
+
+    def judge(p_, report, issues, rendered):
+        judged.append(rendered)
+        return ({"passed": False, "items": [{"id": "P3", "ok": False}]}, {"score": 55.0, "status": "PRELIMINARY", "errors": []},
+                [{"id": "facts", "status": "PASS"}])
+    monkeypatch.setattr(pipeline, "_judge", judge)
+    assert pipeline.produce(live, db, llm, p.video) is False
+    v = db.get(p.video["id"])
+    assert judged == [False] and v["status"] == Status.QA_FAILED
+    note = db.events(p.video["id"])[-1]["note"]
+    assert "before the render, nothing rendered" in note and "P3" in note and "virality 55/100" in note
+
+
+def test_every_videos_titles_record_their_strategy(env, monkeypatch, tmp_path):
+    from ytauto import pipeline
+    cfg, db, llm = env
+    dry, p = _production(cfg, db, llm, tmp_path, live=False)          # no title locked for this video
+    monkeypatch.setattr(pipeline.title_plan, "ensure", lambda *a: {
+        "candidates": [{"index": 0, "title": "Plan title A", "strategy": "curiosity"},
+                       {"index": 1, "title": "Plan title B", "strategy": "mystery"},
+                       {"index": 2, "title": "Not offered", "strategy": "scale"}],
+        "top5": [0, 1], "recommended": 0, "ab": []})
+    monkeypatch.setattr(pipeline.shorts, "hashtags", lambda *a: {"long": [], "short": ["Shorts"]})
+    monkeypatch.setattr(pipeline.metadata, "generate", lambda *a: {"titles": ["Metadata title"], "thumbnail_texts": ["X"],
+                                                                    "thumbnail_query": "q", "description": "d", "tags": []})
+    monkeypatch.setattr(pipeline.assets, "thumbnail_photo", lambda *a: True)
+    monkeypatch.setattr(pipeline.thumbnail_plan, "ensure", lambda *a: {"concepts": [], "recommended": None, "ab": [], "top3": []})
+    monkeypatch.setattr(pipeline.metadata, "thumbnails", lambda *a, **k: ["thumb_1.jpg"])
+    monkeypatch.setattr(pipeline.review, "thumbnails", lambda *a: [])
+    meta, issues = pipeline._package(p, [])
+    assert meta["titles"][:2] == ["Plan title A", "Plan title B"]
+    assert meta["title_strategies"] == {"Plan title A": "curiosity", "Plan title B": "mystery"}   # was {} without a lock

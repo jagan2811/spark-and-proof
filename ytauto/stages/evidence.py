@@ -30,7 +30,6 @@ from ..schemas import Script
 
 OPENING_MARKS = (0.5, 1.5, 3.0, 5.0, 8.0)
 ENDING_MARKS = (8.0, 5.0, 3.0, 1.5, 0.3)
-WORD = re.compile(r"[a-z0-9']+")
 
 
 class EvidenceError(RuntimeError):

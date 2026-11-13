@@ -1,7 +1,6 @@
 """Stage 1: find outlier videos in the niche and turn them into idea proposals."""
 from __future__ import annotations
 
-import difflib
 import itertools
 import json
 import re

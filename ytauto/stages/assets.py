@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from ..config import ROOT, Config, env
 from ..llm import LLM
 from ..media_tools import ffmpeg, probe, run
-from ..schemas import (CandidateReview, ClipReview, ClipReviews, LabelStyle, LabelStyles, StockRescue, StockRescues,
+from ..schemas import (CandidateReview, ClipReview, ClipReviews, LabelStyle, LabelStyles, StockRescues,
                        StockSearch, StockSearchPlan)
 
 FONTS = ROOT / "assets" / "fonts"   # Poppins (OFL) and Material Icons Outlined (Apache 2.0)

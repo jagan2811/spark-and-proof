@@ -34,7 +34,7 @@ T = TypeVar("T", bound=BaseModel)
 # Server-side refusal fallback: on a policy decline the API re-runs the request
 # on a fallback model chosen by refusal category, inside the same call.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-CLI_TIMEOUT_S = 15 * 60
+CLI_TIMEOUT_S = 15 * 60   # default; llm.cli_timeout_minutes in settings.yaml
 NET_OUTAGE_WAIT_S = 15 * 60   # how long a network outage is waited out before a call fails
 MALFORMED = re.compile(r"returned no JSON|was not valid JSON|did not match|No structured output")   # worth one retry
 NETWORK_ERROR = re.compile(r"ENOTFOUND|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|can't reach|could not reach|"
@@ -249,6 +249,7 @@ class LLM:
         env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
         # Two folders: the working directory stays empty (no project files or CLAUDE.md pulled in, only the images);
         # the system prompt file sits outside it.
+        timeout = int(self.cfg.settings["llm"].get("cli_timeout_minutes") or CLI_TIMEOUT_S // 60) * 60
         with tempfile.TemporaryDirectory() as workdir, tempfile.TemporaryDirectory() as private:
             system_file = Path(private) / "system_prompt.txt"
             system_file.write_text(system, encoding="utf-8")
@@ -262,9 +263,9 @@ class LLM:
                            "before answering: " + ", ".join(names))
             try:
                 proc = subprocess.run(args, input=prompt, capture_output=True, text=True, encoding="utf-8",
-                                      errors="replace", env=env, cwd=workdir, timeout=CLI_TIMEOUT_S)
+                                      errors="replace", env=env, cwd=workdir, timeout=timeout)
             except subprocess.TimeoutExpired as e:
-                raise LLMError(f"Claude Code did not answer within {CLI_TIMEOUT_S // 60} minutes") from e
+                raise LLMError(f"Claude Code did not answer within {timeout // 60} minutes") from e
         try:
             out = json.loads(proc.stdout)
         except json.JSONDecodeError:

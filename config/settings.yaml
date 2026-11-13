@@ -8,6 +8,7 @@ llm:
   judge_effort: medium     # scoring
   judge_runs: 2            # fallback for scoring.judge_runs
   parallel: 3              # independent Claude calls at once (judge runs, frame-review batches); 1 = one at a time
+  cli_timeout_minutes: 15  # a Claude Code call still running after this is stopped and counts as an error
 
 scoring:
   script_threshold: 70     # 0-100 script quality only (topic potential is shown, never counted). The judge scores
@@ -109,6 +110,20 @@ pipeline:
 
 review:
   max_rounds: 4            # footage rounds: review shots, swap out rejects, review again (was 10)
+  # docs/QUALITY_CHECKLIST.md thresholds (update the doc's wording if you change one)
+  max_fallback_share: 0.05 # P3: shots on borrowed footage that misses their line, at most this share
+  max_card_share: 0.02     # P8: fallback title cards, at most this share of shots
+  min_varied_pace: 0.15    # N2: lines marked slow or fast, at least this share
+  max_slow_share: 0.35     # N2: lines marked slow, at most this share
+  pause_seconds: 0.8       # N3: a planned dramatic pause is at least this long
+  pauses_per_minute: 0.5   # N3: at least this many of them per minute (one per 2 minutes)
+  min_audible_pauses: 0.8  # N3: share of planned pauses that must be heard in the voice track
+
+analytics:                 # the funnel diagnosis refuses to conclude below these (docs/ANALYTICS_FEEDBACK.md)
+  min_views: 100           # fewer views: the retention curve's shape is noise
+  min_impressions: 1000    # fewer impressions: CTR is noise
+  ctr_floor: 4.0           # % CTR on enough impressions under which packaging is named
+  min_hours: 48            # younger: YouTube is still testing the video
 
 assets:
   provider: pixabay        # pixabay | pexels | cards (cards is forced in DRY_RUN)
@@ -132,6 +147,7 @@ render:
   music_db_under_voice: -22
   workers: 3                # shots rendered at once (ffmpeg already uses most cores; 3 measured best)
   parallax: false          # 3D motion on still photos (needs models/depth; see README). false = plain slow zoom
+  max_shot_seconds: 5.0    # cut at least this often to keep the visual pace up
 
 upload:
   privacy: private         # upload private, then schedule with publish_at

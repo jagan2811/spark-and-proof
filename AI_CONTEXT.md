@@ -90,13 +90,13 @@ status only with `db.set_status`; append-only history; additive schema changes o
 
 ## Limitations and technical debt (top items)
 
-Live status: [docs/project-audit/ISSUE_TRACKER.md](docs/project-audit/ISSUE_TRACKER.md) (32 issues, 23 fixed on
+Live status: [docs/project-audit/ISSUE_TRACKER.md](docs/project-audit/ISSUE_TRACKER.md) (33 issues, 28 fixed on
 2026-11-13); order of the rest: [ACTION_PLAN.md](docs/project-audit/ACTION_PLAN.md).
 
 - A Vultr key was committed in `.env.example` (value now blanked; the key itself still needs rotating). AUD-01
 - Commands that change a video refuse while `run` holds `db/run.lock` (`__main__.WRITES`); add any new writing
   command to that set.
-- `pipeline.produce`, `scorer.py`, `assets.py`, `virality.py` are large and tightly coupled. AUD-14, AUD-17
+- `scorer.py`, `assets.py`, `virality.py` are still large (split them when next edited). AUD-17
 - Google Flow clips are made by hand; the YouTube API project is unaudited (uploads stay private).
 
 ## Conventions and rules

@@ -237,7 +237,7 @@ def thumbnail_bg(symbol: str, out: Path, w: int = 1280, h: int = 720) -> None:
     """Thumbnail background for abstract subjects: a wall of pages with one bright, circled symbol."""
     rng = random.Random(symbol)
     img = Image.new("RGB", (w, h), (9, 16, 30))
-    for n in range(46):
+    for _ in range(46):
         page = Image.new("RGBA", (230, 310), (226, 230, 236, 255))
         pd = ImageDraw.Draw(page)
         for y in range(28, 290, 19):
