@@ -10,6 +10,7 @@ from . import approvals, pipeline, quota
 from .config import get_config
 from .db import DB, UPLOADED, WAITING, Status
 from .llm import LLM
+from .llm import labels as llm_labels
 from .stages import analytics, ideas
 
 
@@ -57,6 +58,8 @@ def main() -> None:
     st_.add_argument("--impressions", type=int, required=True)
     st_.add_argument("--ctr", type=float, required=True, help="impressions click-through rate in percent, e.g. 3.4")
     sub.add_parser("diagnose", help="funnel diagnosis of every published video from its latest analytics")
+    cl = sub.add_parser("calls", help="Claude calls from llm_times.jsonl by video and stage: count, minutes, cost")
+    cl.add_argument("--video", type=int, help="only this video")
     pf = sub.add_parser("performance", help="post-publish performance review of an uploaded video")
     pf.add_argument("id", type=int)
     sub.add_parser("auth-youtube", help="one-time OAuth login for upload and analytics")
@@ -74,7 +77,8 @@ def main() -> None:
         if args.cmd in WRITES and not stack.enter_context(pipeline.single_run(cfg.db_path.parent / "run.lock")):
             raise SystemExit(f"`{args.cmd}` waits for the `ytauto run` that is working now (db/run.lock is held); "
                              "nothing was changed. Run it again once that run has finished.")
-        _dispatch(args, cfg, db)
+        with llm_labels(video=getattr(args, "id", None), stage=args.cmd):   # call-log labels for CLI commands
+            _dispatch(args, cfg, db)
 
 
 # Commands that write to a video's row or files (they wait for a running `run`).
@@ -221,6 +225,9 @@ def _dispatch(args: argparse.Namespace, cfg, db: DB) -> None:
         db.update(args.id, metadata=meta)
         db.note(args.id, f"Studio numbers recorded: {args.impressions:,} impressions, {args.ctr}% CTR")
         print(f"#{args.id}: recorded {args.impressions:,} impressions at {args.ctr}% CTR")
+    elif args.cmd == "calls":
+        from .llm import call_summary
+        print(call_summary(args.video))
     elif args.cmd == "diagnose":
         for v in db.by_status(*UPLOADED):
             snaps = db.metrics(v["id"])

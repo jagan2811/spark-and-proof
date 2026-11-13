@@ -11,7 +11,7 @@ from statistics import median
 from .. import quota
 from ..config import ROOT, Config
 from ..db import DB, UPLOADED, Status
-from ..llm import LLM
+from ..llm import LLM, labels
 from ..schemas import Lessons
 
 SNAPSHOTS = {"6h": 6, "24h": 24, "48h": 48, "7d": 168, "28d": 672}   # snapshot name -> hours after publish
@@ -109,7 +109,8 @@ def collect(cfg: Config, db: DB, llm: LLM | None = None) -> int:
             db.save_metrics(v["id"], name, data | {"collected_late": late, "window_end": at.isoformat(timespec="seconds")})
             saved += 1
         if due:
-            review(cfg, db, db.get(v["id"]), llm if due[-1] in ("7d", "28d") else None)
+            with labels(video=v["id"], stage="analytics"):
+                review(cfg, db, db.get(v["id"]), llm if due[-1] in ("7d", "28d") else None)
     return saved
 
 

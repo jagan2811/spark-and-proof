@@ -659,3 +659,79 @@ def test_a_published_videos_pending_short_is_left_to_you_once(env, monkeypatch):
     pipeline.run_once(cfg, db, llm, log=lambda s: None)
     pipeline.run_once(cfg, db, llm, log=lambda s: None)
     assert sum("Short was not uploaded" in (e["note"] or "") for e in db.events(vid)) == 1
+
+
+# ================================================================ phase 5 of docs/project-audit/ACTION_PLAN.md
+
+# ---------------------------------------------------------------- AUD-15: every logged call says which video and stage
+
+def _live_client(cfg):
+    from ytauto import llm as llm_mod
+    from ytauto.schemas import VideoMetadata
+    client = llm_mod.LLM.__new__(llm_mod.LLM)
+    client.cfg, client.model, client.provider, client.client, client.cli = dataclasses.replace(cfg, dry_run=False), "m", "claude_code", None, "claude.exe"
+    client._parse_cli = lambda *a, **k: VideoMetadata(titles=["T"], description="D", tags=[], thumbnail_texts=[])
+    return client
+
+
+def test_logged_calls_carry_the_video_and_stage(env, monkeypatch, tmp_path):
+    import json
+    from ytauto import llm as llm_mod
+    from ytauto.schemas import VideoMetadata
+    cfg, _, _ = env
+    log = tmp_path / "calls.jsonl"
+    monkeypatch.setenv("YTAUTO_LLM_LOG", str(log))
+    client = _live_client(cfg)
+    with llm_mod.labels(video=7, stage="produce"):
+        client.parse(system="s", prompt="p", schema=VideoMetadata, effort="m", fake=lambda: None)
+    client.parse(system="s", prompt="p", schema=VideoMetadata, effort="m", fake=lambda: None)
+    first, second = (json.loads(l) for l in log.read_text(encoding="utf-8").splitlines())
+    assert (first["video"], first["stage"], first["call"]) == (7, "produce", "VideoMetadata")
+    assert "video" not in second and "stage" not in second              # outside the block: no stale labels
+    assert "prompt" not in first and "s" not in first.values()          # still never the prompt
+
+
+def test_labels_follow_the_work_into_parallel_calls(env):
+    from ytauto import llm as llm_mod
+    cfg, _, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    live.settings["llm"]["parallel"] = 3
+    with llm_mod.labels(video=4, stage="produce"):
+        seen = llm_mod.parallel_map(live, lambda i: dict(llm_mod._LABELS.get()), range(5))
+    assert seen == [{"video": 4, "stage": "produce"}] * 5
+
+
+def test_each_pipeline_stage_labels_its_calls(env, monkeypatch):
+    from ytauto import llm as llm_mod, pipeline
+    cfg, db, llm = env
+    vid = db.create_video(Status.BRIEF_APPROVED, pillar="how_it_works", title="t", premise="p", idea={})
+    seen = []
+
+    def write(cfg_, db_, llm_, v, **k):
+        seen.append(dict(llm_mod._LABELS.get()))
+        return 70.0
+    monkeypatch.setattr(pipeline.scorer, "write_and_improve", write)
+    pipeline.run_once(cfg, db, llm, log=lambda s: None)
+    assert seen == [{"video": vid, "stage": "script"}]
+
+
+def test_the_calls_command_sums_the_log_by_video_and_stage(env, monkeypatch, tmp_path, capsys):
+    import json
+    from ytauto import __main__ as cli
+    log = tmp_path / "calls.jsonl"
+    log.write_text("\n".join(json.dumps(r) for r in [
+        {"at": "x", "video": 7, "stage": "produce", "call": "ClipReviews", "secs": 60, "cost_usd": 0.5},
+        {"at": "x", "video": 7, "stage": "produce", "call": "ClipReviews", "secs": 120, "cost_usd": 0.25},
+        {"at": "x", "video": 8, "stage": "script", "call": "Script", "secs": 30, "cost_usd": 1.0, "error": "boom"},
+        {"at": "x", "call": "ScoreCard", "secs": 6}]) + "\n", encoding="utf-8")
+    monkeypatch.setenv("YTAUTO_LLM_LOG", str(log))
+    monkeypatch.setattr(sys, "argv", ["ytauto", "calls", "--video", "7"])
+    cli.main()
+    out = capsys.readouterr().out
+    assert "ClipReviews" in out and "Script" not in out
+    row = next(l for l in out.splitlines() if "ClipReviews" in l).split()
+    assert row[:5] == ["7", "produce", "ClipReviews", "2", "3.0"] and row[5] == "0.75"
+    monkeypatch.setattr(sys, "argv", ["ytauto", "calls"])
+    cli.main()
+    out = capsys.readouterr().out
+    assert "    -  -" in out and "ScoreCard" in out                       # lines from before the labels

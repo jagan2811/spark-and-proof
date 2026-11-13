@@ -60,6 +60,16 @@ No database table, column or row changed; no setting changed.
   still counts every uploaded video, as `niche.yaml` says.
 - 6 more tests; full suite 329 passed. No schema change (status is a text column).
 
+### Phase 5 of the fix plan: measure cost first
+
+- **Every Claude call in `llm_times.jsonl` now says which video and stage it was for** (`llm.labels`, carried into
+  parallel calls). Older lines show `-`.
+- **`python -m ytauto calls [--video N]`** sums the log by video, stage and call: count, minutes, cost, errors.
+- Measured before changing anything: no repeated work worth cutting in the 232 logged calls (details in the action plan).
+- `YTAUTO_LLM_LOG` points the log elsewhere.
+- Two lines a test script of this audit had written to the real log were removed (backup kept outside the project).
+- 4 more tests; full suite 333 passed.
+
 ## 2026-11-12
 
 - **10-minute videos are allowed**: `niche.yaml` `format.min_minutes` 12 to 10. The quality audit asks for flat

@@ -14,6 +14,7 @@ from . import approvals, niche, publishing, quota
 from .config import Config
 from .db import DB, UPLOADED, Status
 from .llm import LLM
+from .llm import labels as llm_labels
 from .schemas import Script
 from .stages import analytics, assets, captions, graphics, metadata, qa, render, review, scorer, shorts, upload, virality, voice
 from .stages import brief as brief_stage
@@ -383,7 +384,8 @@ def run_once(cfg: Config, db: DB, llm: LLM, log: Callable[[str], None] = print) 
             log(f"#{v['id']} {label} waits for the YouTube API quota (resets about {until:%H:%M} UTC)")
             return
         try:
-            fn()
+            with llm_labels(video=v["id"], stage=label):   # the call log says which video and stage each call was for
+                fn()
         except Exception as e:
             if quota.is_quota_error(e):   # a used-up quota isn't a broken stage: it waits, and never counts to a pause
                 until = e.until if isinstance(e, quota.QuotaExhausted) else quota.record()

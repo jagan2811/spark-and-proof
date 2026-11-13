@@ -10,6 +10,8 @@ In DRY_RUN mode no request is sent; each call returns the caller's `fake()` inst
 from __future__ import annotations
 
 import base64
+import contextlib
+import contextvars
 import json
 import os
 import re
@@ -41,6 +43,20 @@ NETWORK_ERROR = re.compile(r"ENOTFOUND|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGA
 
 _USAGE = threading.local()   # tokens and cost of this thread's last call (calls run in parallel)
 
+# What the calls being made are for (video id, stage), added to every line of the call log so cost and time can be
+# measured per video and per stage. Set by the pipeline and the CLI; carried into parallel_map's threads.
+_LABELS: contextvars.ContextVar[dict] = contextvars.ContextVar("llm_labels", default={})
+
+
+@contextlib.contextmanager
+def labels(**values):
+    """Label the Claude calls made inside this block in llm_times.jsonl, e.g. labels(video=7, stage="produce")."""
+    token = _LABELS.set({**_LABELS.get(), **{k: v for k, v in values.items() if v is not None}})
+    try:
+        yield
+    finally:
+        _LABELS.reset(token)
+
 
 class LLMError(RuntimeError):
     pass
@@ -53,23 +69,56 @@ def parallel_map(cfg: Config, fn: Callable, items) -> list:
     workers = max(1, min(int(cfg.settings["llm"].get("parallel", 3)), len(items) or 1))
     if workers == 1 or cfg.dry_run:
         return [fn(i) for i in items]
+    # Each item runs in a copy of the caller's context, so the call-log labels follow the work into the threads.
+    tasks = [(contextvars.copy_context(), i) for i in items]
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        return list(pool.map(fn, items))
+        return list(pool.map(lambda task: task[0].run(fn, task[1]), tasks))
 
 
 def _log_time(effort: str, seconds: float, chars: int, images: int, schema: str = "", usage: dict | None = None,
               error: str = "") -> None:
-    """One line per call in llm_times.jsonl (project root): what was asked (the answer's schema names the stage),
-    how long it took, the tokens and cost the provider reported, and the error if it failed. Never the prompt."""
-    if os.environ.get("PYTEST_CURRENT_TEST"):   # tests must not write into the project's log
+    """One line per call in llm_times.jsonl (project root, or YTAUTO_LLM_LOG): when, which video and stage it was
+    for, what was asked (the answer's schema), how long it took, the tokens and cost the provider reported, and the
+    error if it failed. Never the prompt."""
+    path = os.environ.get("YTAUTO_LLM_LOG") or (None if os.environ.get("PYTEST_CURRENT_TEST") else ROOT / "llm_times.jsonl")
+    if path is None:   # tests must not write into the project's log
         return
     try:
-        with open(ROOT / "llm_times.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), "call": schema, "secs": round(seconds, 1),
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), **_LABELS.get(), "call": schema, "secs": round(seconds, 1),
                                 "effort": effort, "chars": chars, "images": images, **(usage or {}),
                                 **({"error": error[:200]} if error else {})}) + "\n")
     except OSError:
         pass
+
+
+def call_summary(video: int | None = None, path: Path | None = None) -> str:
+    """llm_times.jsonl grouped by video, stage and call: how many, minutes, cost and errors, most expensive first.
+    Lines written before the labels existed show "-" for video and stage."""
+    path = path or Path(os.environ.get("YTAUTO_LLM_LOG") or ROOT / "llm_times.jsonl")
+    if not path.exists():
+        return f"No call log at {path} yet."
+    groups: dict[tuple, list] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if video is not None and r.get("video") != video:
+            continue
+        g = groups.setdefault((r.get("video", "-"), r.get("stage", "-"), r.get("call") or "?"), [0, 0.0, 0.0, 0])
+        g[0] += 1
+        g[1] += r.get("secs") or 0
+        g[2] += r.get("cost_usd") or 0
+        g[3] += bool(r.get("error"))
+    if not groups:
+        return f"No calls logged for video {video}."
+    rows = [f"{'video':>5}  {'stage':<10} {'call':<22} {'calls':>5} {'minutes':>8} {'cost $':>7} {'errors':>6}"]
+    for (v, stage, call), (n, secs, cost, errors) in sorted(groups.items(), key=lambda kv: -kv[1][2]):
+        rows.append(f"{v!s:>5}  {stage!s:<10} {call:<22} {n:>5} {secs / 60:>8.1f} {cost:>7.2f} {errors:>6}")
+    n, secs, cost = (sum(g[k] for g in groups.values()) for k in (0, 1, 2))
+    rows.append(f"{'':>5}  {'total':<10} {'':<22} {n:>5} {secs / 60:>8.1f} {cost:>7.2f}")
+    return "\n".join(rows)
 
 
 def find_claude_cli(configured: str = "") -> str:

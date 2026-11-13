@@ -65,6 +65,7 @@ minutes from publishing; after that, `show <id>` tells you to upload `short.mp4`
 | `performance <id>` | Post-publish review from YouTube analytics |
 | `studio <id> --impressions N --ctr X` | Record Studio's lifetime impressions and CTR (the API doesn't give them); see docs/ANALYTICS_FEEDBACK.md |
 | `diagnose` | Funnel diagnosis of every published video from its latest analytics |
+| `calls [--video N]` | Claude calls from `llm_times.jsonl` by video and stage: count, minutes, cost, errors |
 | `report` | Performance digest and rubric calibration |
 | `auth-youtube` | Sign in to YouTube (opens a browser; needed again when the token is revoked) |
 

@@ -142,6 +142,24 @@ changed. Also new: a video still private after its time isn't measured (its snap
   keep collecting for both.
 
 ## Phase 5: cost and speed (AUD-15) · M
+
+**Done 2026-11-13: measured, re-scoped.** The 232 logged calls (11-12 Nov) by schema, most expensive first:
+
+| Call | Calls | Minutes | Cost $ |
+|---|---|---|---|
+| ClipReviews (footage review) | 33 | 13.0 | 6.55 |
+| ClaimVerification (fact check) | 8 | 28.4 | 5.67 |
+| Script (writer) | 6 | 26.1 | 4.64 |
+| SceneCards | 9 | 17.7 | 2.93 |
+| FrameReview | 19 | 9.7 | 2.78 |
+| RetentionAudit | 8 | 15.4 | 2.69 |
+| ClipCheck (Gate 2) | 57 | 12.4 | 2.34 |
+| ScoreCard (judges) | 16 | 10.9 | 1.93 |
+
+No packaging call (metadata, hashtags, title/thumbnail plans, virality judges) was logged in that window, and lines
+carried no video id, so steps 2-3 below had nothing to measure against. Hashtags are already cached per video, and
+only 1 of 232 calls was a malformed answer. Instead, every call is now labelled with its video and stage, and
+`python -m ytauto calls [--video N]` sums the log. Next: run it after the next live produce and decide cuts from that.
 1. **Measure first.** From `llm_times.jsonl`, count calls and time per stage (`call` = schema name) for the last
    produced video. Record the numbers in this file.
 2. **F26:** cache `metadata.generate` and `shorts.hashtags` per (script hash, feedback) inside one `produce`; a

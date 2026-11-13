@@ -32,6 +32,8 @@ this page covers where things live and how they behave.
 | `PIXABAY_API_KEY` / `PEXELS_API_KEY` | assets sources (`key_env`) | the chosen `assets.provider` | |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | approvals | no | Both set → buttons and polling; else no-op |
 | `PYTEST_CURRENT_TEST` | llm._log_time | set by pytest | Stops tests writing `llm_times.jsonl` |
+| `YTAUTO_LLM_LOG` | llm._log_time, llm.call_summary | no | Another path for the call log (tests use a temp file) |
+| `YTAUTO_LESSONS` | analytics.lessons_file | no | Another path for the lessons log (tests use a temp file) |
 | `APPDATA` | llm.find_claude_cli | no | Locates the Claude desktop app's bundled CLI |
 
 `.env` is loaded with `load_dotenv(ROOT/.env)`, which does not override variables already set in the process.
