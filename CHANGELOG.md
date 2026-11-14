@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-14: Google Flow credit ledger
+
+- **`media/<id>/_review/flow_credits.json`** records every Flow generation with the credits Flow charged and its
+  outcome (ok, failed, rejected), against a budget of 800 per video (`stages/flow_credits.py`).
+- **`python -m ytauto credits <id>`** prints the ledger; with `--line N --credits C` it records a generation.
+- **Gate 2 marks a rejected clip's credits** as spent on a reject.
+- **The ledger follows its lines** when the script changes: `realign.run` renumbers it with the clips; a cut line's
+  credits stay spent and are reported as "lines since cut". Before this, entries kept their old line numbers.
+- 3 tests.
+
 ## 2026-11-13: project audit (docs/project-audit/)
 
 - **Analytics snapshots collected late are measured at their own age.** Before, if `run` didn't run for a while,

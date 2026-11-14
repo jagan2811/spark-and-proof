@@ -1,6 +1,6 @@
 # 01. Project overview
 
-Generated 2026-11-13 from the code at commit `d218f9f` plus the uncommitted Flow-credits work in the tree. Where this
+Generated 2026-11-13 from the code at commit `d218f9f` plus the Flow-credits work then in the tree (committed 2026-11-14 as `9765d89`). Where this
 set and the code disagree, the code wins. Index: [README of this folder](#documents-in-this-folder).
 
 ## Purpose

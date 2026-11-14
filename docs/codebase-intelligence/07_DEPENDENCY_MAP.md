@@ -34,7 +34,7 @@ flowchart TD
 ```
 
 Leaf modules (no internal imports): `db`, `schemas`, `log`, `media_tools`, `quota` (config, lazily), `stages.captions` (schemas only),
-`stages.realign` (schemas only), `stages.flow_credits`, `stages.licensing` (config only), `stages.qa`.
+`stages.realign` (schemas; flow_credits lazily), `stages.flow_credits`, `stages.licensing` (config only), `stages.qa`.
 
 ## Internal imports per module
 
@@ -52,7 +52,7 @@ Leaf modules (no internal imports): `db`, `schemas`, `log`, `media_tools`, `quot
 | `stages.virality` | publishing, config, llm, schemas, assets, evidence, licensing, brief, scorer; render (lazy) | pipeline, publishing (lazy), `__main__` |
 | `stages.review` | config, llm, media_tools, schemas, assets, parallax; render (lazy) | pipeline, assets (lazy) |
 | `stages.script` | niche, config, llm, schemas; visual_plan (lazy) | pipeline, scorer, title_plan, thumbnail_plan, voice, publishing (lazy) |
-| `stages.visual_plan` | config, llm, schemas; flow_credits (lazy, uncommitted) | pipeline, script (lazy), scorer (lazy) |
+| `stages.visual_plan` | config, llm, schemas; flow_credits (lazy) | pipeline, script (lazy), scorer (lazy) |
 | `stages.analytics` | config, db, llm, niche, schemas, youtube_auth | pipeline, scorer, title_plan, `__main__` |
 | `stages.title_plan` | config, llm, niche, analytics, ideas, scorer, script, schemas | pipeline, `__main__` |
 | `stages.thumbnail_plan` | config, llm, niche, metadata, scorer, script, schemas | pipeline |

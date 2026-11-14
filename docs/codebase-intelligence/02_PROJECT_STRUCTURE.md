@@ -30,7 +30,7 @@ D:\Youtube_v2\
 │       ├── graphics.py  266     explainer cards (equation, scale, counter, chain...) and abstract thumbnail backgrounds
 │       ├── assets.py   1092     stock search planning, tag + vision vetting, downloads, licence registry, label overlays, shot picking
 │       ├── visual_plan.py 425   Flow AI clips: video context, scene cards, Gate 1 (prompt) and Gate 2 (clip)
-│       ├── flow_credits.py      UNTRACKED (work in progress): Flow credit ledger per video, budget 800
+│       ├── flow_credits.py  108 Flow credit ledger per video (budget 800), renumbered with the lines by realign
 │       ├── render.py    200     storyboard (≤5 s shots), per-shot clips in parallel, audio mix, final.mp4
 │       ├── parallax.py   89     optional depth-based 3D motion on stills (Depth Anything V2 ONNX)
 │       ├── intro.py      54     4-second channel intro (assets/intro.mp4) and its chime
@@ -46,7 +46,7 @@ D:\Youtube_v2\
 │       └── analytics.py 377     snapshots, diagnosis, performance.md, lessons, weekly report
 ├── tests/
 │   ├── test_pipeline.py   2296  136 tests: original suite, StubLLM, full dry run
-│   └── test_architecture.py 1167 67 tests (one of them uncommitted): loop limits, safeguards, research, line ids, visuals, growth
+│   └── test_architecture.py 1167 69 tests: loop limits, safeguards, research, line ids, visuals, growth
 ├── config/
 │   ├── settings.yaml      149   runtime limits, models, providers, render, upload, licences (validated)
 │   ├── niche.yaml         276   brand, positioning, audience, tone, pillars, storytelling, format, research policy, packaging (validated)

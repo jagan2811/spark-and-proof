@@ -1,7 +1,8 @@
 """Keeps everything stored per script line pointing at the right line when lines are cut, added or moved.
 
 Flow clips (ai_clips/line_NNN.mp4), their prompts (ai_clips/prompts.json), explainer cards (graphics.json) and
-footage that passed review (_review/footage_ok.json) are all numbered by line. Every line has a permanent id
+footage that passed review (_review/footage_ok.json) and the Flow credit ledger (_review/flow_credits.json) are all
+numbered by line. Every line has a permanent id
 (ScriptLine.id); _review/lines.json records which ids the files were numbered for. When the script's ids differ,
 `run` renumbers every one of those files at once: a clip follows its line to the line's new number, and the clip
 of a line that was cut goes to ai_clips/unused/. Nothing is deleted.
@@ -116,6 +117,10 @@ def run(d: Path, script: Script) -> str:
             if line.isdigit() and int(line) in moved:
                 keys.append(f"{moved[int(line)]}:{source}")
         _save(ok, sorted(keys))
+
+    from . import flow_credits   # the ledger owns its format; it follows the lines the same way
+    if n := flow_credits.renumber(d, moved):
+        notes.append(f"{n} Flow credit entr{'y' if n == 1 else 'ies'} renumbered")
 
     _save(record, new_ids)
     return (f"lines renumbered ({len(changed)} moved, {len(cut)} cut, {len(new_ids) - len(moved)} new)"

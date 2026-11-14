@@ -308,5 +308,5 @@ rubric correlation).
 | `show <id>` | `db.get`, `db.events` | nothing |
 | `research <id>` | `research.ensure(force=True)` | research files, note |
 | `retry <id>` | QA_FAILED → SCRIPT_APPROVED, else a note (ends a failure streak) | events |
-| `credits <id> [--line --credits --outcome --note]` | `flow_credits.record/report` (uncommitted work) | `_review/flow_credits.json` |
+| `credits <id> [--line --credits --outcome --note]` | `flow_credits.record/report` | `_review/flow_credits.json` |
 | `auth-youtube` | `youtube_auth.credentials(interactive=True)` | `config/token.json` |

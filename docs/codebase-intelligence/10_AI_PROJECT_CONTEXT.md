@@ -84,8 +84,9 @@ For AI coding sessions. Read [AI_CONTEXT.md](../../AI_CONTEXT.md) first (the map
 9. **Overwriting `metadata` with a stale copy** (whole-column JSON). A new CLI command that writes must be added to
    `__main__.WRITES` so it waits for a running `run` (AUD-13). Within a run, re-read with `db.get` just before updating, as
    `pipeline.publish.record` does.
-10. **Uncommitted work in the tree.** At the time of writing, `stages/flow_credits.py` (new), the `credits` CLI
-    command, a `visual_plan` hook and one test are uncommitted; don't commit or rewrite them as part of other work.
+10. **New per-line data that realign doesn't know about.** Anything stored per script line must be renumbered in
+    `realign.run` when lines are cut or moved (see `flow_credits.renumber`, the latest one added), or it points at the
+    wrong line after the next edit. And check `git status` before committing: don't commit others' work-in-progress.
 
 ## Rules for future work in this project
 

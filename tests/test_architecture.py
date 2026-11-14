@@ -1165,3 +1165,44 @@ def test_flow_credits_ledger(tmp_path):
     assert s["spent"] == 250 and s["remaining"] == 550 and s["generations"] == 3
     assert s["wasted_credits"] == 150 and s["kept_clips"] == 1
     assert fc.allowed(tmp_path, 550) and not fc.allowed(tmp_path, 551)
+
+
+def test_flow_credits_follow_their_lines_when_the_script_changes(env, tmp_path):
+    """The ledger is renumbered with the clips (realign.run): an entry follows its line, a cut line's credits stay
+    spent but belong to no line, and Gate 2 marks the right line's clip rejected afterwards."""
+    from ytauto.stages import flow_credits as fc, realign
+    cfg, _, _ = env
+    script = _lines_script(cfg, [f"line {n}" for n in range(6)])
+    st.ensure_ids(script)
+    d = _video_dir(tmp_path)
+    realign.run(d, script)
+    for line, credits in ((1, 100), (3, 100), (4, 50)):
+        fc.record(d, line, credits)
+    cut = script.model_copy(deep=True)
+    del cut.sections[0].lines[1]                                               # line 1 goes; 2..5 become 1..4
+    note = realign.run(d, cut)
+    assert "3 Flow credit entries renumbered" in note
+    entries = fc.load(d)["entries"]
+    assert [(e["line"], e.get("cut_line")) for e in entries] == [(None, 1), (2, None), (3, None)]
+    s = fc.summary(d)
+    assert s["spent"] == 250 and s["remaining"] == 550                         # spent credits still count
+    assert s["kept_clips"] == 2 and s["per_line"] == {2: 100, 3: 50} and s["cut_credits"] == 100
+    assert "lines since cut from the script: 1, 100 credits" in fc.report(d)   # the report doesn't trip on the cut line
+    fc.mark_rejected(d, 2)                                                     # old line 3's clip, now line 2
+    assert [e["outcome"] for e in fc.load(d)["entries"]] == ["ok", "rejected", "ok"]
+
+
+def test_swapped_lines_swap_their_credit_entries(env, tmp_path):
+    from ytauto.stages import flow_credits as fc, realign
+    cfg, _, _ = env
+    script = _lines_script(cfg, [f"line {n}" for n in range(6)])
+    st.ensure_ids(script)
+    d = _video_dir(tmp_path)
+    realign.run(d, script)
+    fc.record(d, 2, 70)
+    fc.record(d, 3, 30)
+    swapped = script.model_copy(deep=True)
+    mid = swapped.sections[1].lines
+    mid[0], mid[1] = mid[1], mid[0]                                            # lines 2 and 3 swap places
+    realign.run(d, swapped)
+    assert fc.summary(d)["per_line"] == {3: 70, 2: 30}

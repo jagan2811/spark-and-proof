@@ -69,7 +69,8 @@ Every script line has a permanent `id`, set by code and hidden from the model. A
 the lines they came from (same narration first, then 60% similar or more); genuinely new lines get new ids.
 
 Files kept per line are numbered by line: Flow clips (`ai_clips/line_NNN.mp4`), their prompts, explainer cards
-(`graphics.json`) and passed footage (`_review/footage_ok.json`). `_review/lines.json` records which line ids those
+(`graphics.json`), passed footage (`_review/footage_ok.json`) and the Flow credit ledger (`_review/flow_credits.json`).
+`_review/lines.json` records which line ids those
 numbers were for. At the start of every production run (`stages/realign.py`), if the script's ids differ, all of
 them are renumbered together: each file follows its line to the line's new number, files of cut lines go to
 `ai_clips/unused/`, and an outdated `NEEDED.md` is set aside. Nothing is deleted. File names always match the

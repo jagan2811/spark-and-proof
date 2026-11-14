@@ -39,6 +39,7 @@ upload; then collects analytics. Humans run `approve <id>` to pass checkpoints. 
 | Quality checklist, virality score, gates | `stages/review.py`, `stages/virality.py`, `stages/evidence.py`, `stages/licensing.py`, `docs/*_CHECKLIST.md` |
 | Titles, thumbnails, description, Short | `stages/title_plan.py`, `stages/thumbnail_plan.py`, `stages/metadata.py`, `stages/shorts.py` |
 | Upload | `stages/upload.py`, `ytauto/youtube_auth.py`, `ytauto/quota.py` (YouTube quota waits) |
+| Google Flow credit ledger | `stages/flow_credits.py` (`credits` command; renumbered by `realign`) |
 | Analytics, lessons | `stages/analytics.py`, `docs/LESSONS.md` |
 
 → [02 structure](docs/codebase-intelligence/02_PROJECT_STRUCTURE.md)
