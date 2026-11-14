@@ -927,3 +927,30 @@ def test_no_lessons_are_written_from_too_few_viewers(env, monkeypatch):
     path = analytics.review(cfg, db, db.get(vid), NoCalls())
     assert "No lessons written: 66 views" in path.read_text(encoding="utf-8")
     assert not analytics.lessons_file().exists()
+
+
+def test_lines_that_become_explainer_cards_dont_stop_production(env, monkeypatch, tmp_path):
+    """When every line without stock footage is better as a card, production goes on (the cards are drawn) instead of
+    asking for Flow clips nobody should make."""
+    from ytauto import pipeline
+    cfg, db, llm = env
+    live, p = _production(cfg, db, llm, tmp_path)
+    monkeypatch.setattr(pipeline, "_prepare", lambda *a: p)
+    _stub_footage(monkeypatch)
+    calls = []
+
+    def make_shots(cfg_, shots, d, llm_, topic=""):
+        calls.append(1)
+        for s in shots:   # round 1: line 2 has no footage; once its card exists it is covered
+            s["origin"] = "held" if s["line"] == 2 and len(calls) == 1 else "graphic" if s["line"] == 2 else "own"
+            s["source_key"] = f"clip{s['line']}"
+        return []
+    monkeypatch.setattr(pipeline.assets, "make_shots", make_shots)
+    monkeypatch.setattr(pipeline.visual_plan, "request_clips",
+                        lambda cfg_, llm_, script, need, d, style: {i: {"approved": False, "route": "graphic"} for i in need})
+    monkeypatch.setattr(pipeline, "_judge", lambda p_, report, issues, rendered: (
+        {"passed": False, "items": [{"id": "S2", "ok": False}]}, {"score": 50.0, "status": "PRELIMINARY", "errors": []}, []))
+    pipeline.produce(live, db, llm, p.video)
+    v = db.get(p.video["id"])
+    assert v["status"] == Status.QA_FAILED and v["status"] != Status.CLIPS_NEEDED   # went on to the checks
+    assert len(calls) == 2 and any("explainer cards instead of Flow clips" in line for line in p.log)

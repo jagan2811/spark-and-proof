@@ -105,3 +105,47 @@ The same run exposed one bug in the new code, now fixed and tested: the drift ru
   and by the rule that a metaphor must quote the narration, not by the word list.
 - **Cost:** a request for clips now takes one context call (cached per script), one card call and one review call per
   attempt, plus one check per saved clip.
+
+
+## 2026-11-14: why 51 of video #10's 54 Flow clips were rejected
+
+Video #10 (the Roman dodecahedron) asked for 54 Flow clips; the clip check (Gate 2) passed 3. Read from
+`media/00010/_review/visual_log.jsonl` (57 checks) and `ai_clips/prompts.json`:
+
+| Cause | Evidence | Clips |
+|---|---|---|
+| Gate 2 rejected any clip whose reviewer listed a "misleading" or "unrelated" note, however small | relevance 85-90, subject and coherence passing, rejected for notes such as "neutral museum-style prop, not a problem" | 10 |
+| Prompts a video model can't render faithfully: a rare object named, not described, with exact features to get right | Flow drew gaming dice, nail-head knobs, a scratched surface for "no wear", an engraved box for a fragment | most of the 44 under relevance 85 |
+| Lines whose point is a claim, a comparison or a record, which no 8-second shot shows | "the wax is too big for the box", "the records were never published", "none in Italy" drawn as map pins | several |
+| The scene plan's `method` (flow / graphic) was never read | 4 lines planned as diagrams still went to Flow; the model wrote "video" and "ai_video", which nothing checked | 4 |
+| All 54 prompts were handed out at once | nothing tried a few lines first, so one wrong approach cost 54 generations | 54 |
+| Clips made from "Needs your decision" lines | those prompts never passed Gate 1 | 6 |
+
+The scene cards and prompts were on-topic: the wrong part was what they asked a video model to do, and how strictly
+the result was judged on details a viewer wouldn't notice.
+
+### What changed (`stages/visual_plan.py`)
+
+- **Gate 2 rejects only on scores, defects and `blocking_problems`**: a different subject, something the narration
+  contradicts, or a false impression. The reviewer's other notes are recorded and, when a clip is rejected anyway,
+  passed to the next prompt; they never reject a clip on their own.
+- **Gate 1 also scores `renderable` and `point_visible`** (settings `visuals.min_renderable`, `min_point_visible`,
+  both 7). An unrenderable prompt goes back for repair with the reason; a line whose point no clip can show becomes
+  an explainer card (`graphics.add`) with no repairs and no Flow credits.
+- **`method` is read**: a card planned as a diagram (any mention of graphic, diagram, card, chart or map) never
+  reaches Flow. The planner is told the two allowed values.
+- **A rare main subject gets one physical description** (`VideoContext.appearance`), added to every prompt that shows
+  it ("What it looks like: ..."), so the model never guesses from the name. Contexts saved earlier are planned again once.
+- **A pilot batch first**: `NEEDED.md` lists `visuals.flow_pilot` (5) clips until at least that many of the video's
+  clips have been checked and `visuals.pilot_pass_share` (half) passed; then the rest. Its header shows the Flow
+  credits used and the clips passed and rejected so far, and says that only `line_NNN.mp4` headings are prompts.
+- When every line that needed footage becomes an explainer card, production goes on instead of stopping for clips.
+
+### Not done
+
+- **Re-check of the 10 clips rejected only for notes** (2026-11-14, 10 live Claude calls, no Flow credits): 3 passed
+  and are back in `ai_clips/` (lines 4, 44, 56); 7 are still rejected. Lines 21 and 39 (an object without corner knobs),
+  85 (a lit editing screen the scene ruled out) and 88 (a find-spot map without its pins, a line better as a card)
+  have real blocking problems. Lines 24, 64 and 93 failed on relevance alone: 68, 72 and 72 this time against 88, 90
+  and 86 the first time. One clip-check run swings by up to 20 points, so a borderline clip can pass or fail by chance.
+- The new checks are proven with stubbed answers (8 tests), not yet on a live run.

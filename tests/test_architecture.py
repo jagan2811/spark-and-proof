@@ -796,7 +796,8 @@ class VisualLLM:
             lines = [int(m) for m in re.findall(r"^Line (\d+) \[", prompt, re.M)]
             return PromptChecks(checks=[self.checks(i, prompt) if self.checks else PromptCheck(
                 line=i, subject_match=9, action_match=9, context_match=9, scientific_accuracy=9, visual_clarity=9,
-                overall_relevance=92, unrelated_elements=[], misleading_elements=[], reason="ok") for i in lines])
+                overall_relevance=92, renderable=9, point_visible=9, unrelated_elements=[], misleading_elements=[],
+                reason="ok") for i in lines])
         if schema is ClipCheck:
             return self.clip
         return fake()
@@ -894,7 +895,8 @@ def test_a_low_relevance_score_is_refused_and_repairs_are_bounded(env, tmp_path)
 
     def weak(i, p):
         return PromptCheck(line=i, subject_match=5, action_match=6, context_match=6, scientific_accuracy=9, visual_clarity=8,
-                           overall_relevance=60, unrelated_elements=["a generic office"], misleading_elements=[], reason="off")
+                           overall_relevance=60, renderable=9, point_visible=9, unrelated_elements=["a generic office"],
+                           misleading_elements=[], reason="off")
     llm = VisualLLM([SceneCards(cards=[LAB])], checks=weak)
     plans = visual_plan.plan_prompts(cfg, llm, _ai_script(cfg), [3], tmp_path, "")
     assert not plans[3]["approved"] and plans[3]["attempts"] == 1 + cfg.settings["visuals"]["max_prompt_repairs"]
@@ -925,9 +927,10 @@ def _clip_dir(cfg, tmp_path):
     return d
 
 
-def _clip(score, subject=9, unrelated=()):
+def _clip(score, subject=9, unrelated=(), misleading=(), blocking=()):
     return ClipCheck(subject_visible=subject, action_visible=8, elements_present=8, matches_narration=8, coherent=9,
-                     overall_relevance=score, unrelated_elements=list(unrelated), misleading_elements=[], defects=[], reason="r")
+                     overall_relevance=score, unrelated_elements=list(unrelated), misleading_elements=list(misleading),
+                     defects=[], blocking_problems=list(blocking), reason="r")
 
 
 def test_an_irrelevant_clip_is_rejected_and_its_line_asks_again_with_the_reason(env, tmp_path):
@@ -1206,3 +1209,123 @@ def test_swapped_lines_swap_their_credit_entries(env, tmp_path):
     mid[0], mid[1] = mid[1], mid[0]                                            # lines 2 and 3 swap places
     realign.run(d, swapped)
     assert fc.summary(d)["per_line"] == {3: 70, 2: 30}
+
+
+# ---------------------------------------------------------------- video #10: 51 of 54 Flow clips rejected
+
+ARTEFACT_CTX = AI_CTX.model_copy(update={
+    "topic": "The Roman dodecahedron", "main_subject": "Roman dodecahedron", "domain": "archaeology",
+    "objects": ["bronze dodecahedron", "excavation trench"], "visual_world": "excavations and museum stores",
+    "appearance": "a hand-sized hollow bronze object with twelve flat pentagonal faces, a round hole in each face and a "
+                  "small ball at every corner; not a gaming die, no numbers"})
+
+
+def test_a_usable_clip_is_not_thrown_away_for_the_reviewers_notes(env, tmp_path):
+    """Video #10, line 4: every score passed, and the clip was rejected for 'neutral museum-style prop, not a problem'."""
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    d = _clip_dir(cfg, tmp_path)
+    clip = _clip(88, misleading=["holes look nearly the same size on every face (frames 1-6)"],
+                 unrelated=["dark display turntable under the object: neutral museum-style prop, not a problem"])
+    assert visual_plan.check_new_clips(live, VisualLLM([SceneCards(cards=[LAB])], clip=clip), _ai_script(cfg), d) == {}
+    assert (d / "ai_clips" / "line_003.mp4").exists()                       # kept: notes alone never reject
+    logged = json.loads((d / "_review" / "visual_log.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert logged["problems"] == [] and "neutral museum-style prop" in " ".join(logged["notes"])
+
+
+def test_a_clip_that_contradicts_its_line_is_still_rejected_with_its_notes(env, tmp_path):
+    """Video #10, line 1: 'no wear anywhere', and the clip's object was covered in scratches."""
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    d = _clip_dir(cfg, tmp_path)
+    clip = _clip(90, blocking=["every face is scratched, contradicting 'no wear anywhere'"], misleading=["knobs look like nails"])
+    bad = visual_plan.check_new_clips(live, VisualLLM([SceneCards(cards=[LAB])], clip=clip), _ai_script(cfg), d)
+    assert "wrong for this line: every face is scratched" in bad[3] and "knobs look like nails" in bad[3]
+    assert (d / "ai_clips" / "rejected" / "line_003_1.mp4").exists()
+
+
+def test_a_point_no_clip_can_show_becomes_an_explainer_card_without_repairs(env, tmp_path):
+    """Video #10, line 86: 'the records were never published' can't be filmed; it used to go to Flow anyway."""
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+
+    def abstract(i, p):
+        return PromptCheck(line=i, subject_match=8, action_match=8, context_match=8, scientific_accuracy=9, visual_clarity=8,
+                           overall_relevance=86, renderable=8, point_visible=3, unrelated_elements=[], misleading_elements=[],
+                           reason="a tray of finds bags doesn't show that records were never published")
+    llm = VisualLLM([SceneCards(cards=[LAB])], checks=abstract)
+    plans = visual_plan.plan_prompts(cfg, llm, _ai_script(cfg), [3], tmp_path, "")
+    assert plans[3]["route"] == "graphic" and not plans[3]["approved"] and plans[3]["attempts"] == 1
+    assert sum(n == "SceneCards" for n, _ in llm.prompts) == 1               # no repairs: no prompt makes a claim filmable
+
+
+def test_a_scene_planned_as_a_diagram_never_reaches_flow(env, tmp_path):
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    diagram = LAB.model_copy(update={"line": 4, "method": "Diagram card"})
+    video = LAB.model_copy(update={"method": "ai_video"})                    # what video #10's cards actually said
+    assert visual_plan.method_of(diagram) == "graphic" and visual_plan.method_of(video) == "flow"
+    llm = VisualLLM([SceneCards(cards=[video, diagram])])
+    plans = visual_plan.request_clips(live, llm, _ai_script(cfg), [3, 4], tmp_path, "Style.")
+    assert plans[4]["route"] == "graphic" and plans[4]["prompt"] == ""
+    checked = next(p for n, p in llm.prompts if n == "PromptChecks")
+    assert "Line 4 [" not in checked                                         # not even reviewed as a Flow prompt
+    doc = (tmp_path / "ai_clips" / "NEEDED.md").read_text(encoding="utf-8")
+    assert "## line_003.mp4" in doc and "## line_004.mp4" not in doc and "Explainer cards instead" in doc
+    assert list(json.loads((tmp_path / "ai_clips" / "prompts.json").read_text(encoding="utf-8"))) == ["line_003"]
+
+
+def test_a_prompt_a_video_model_cant_render_is_repaired_first(env, tmp_path):
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    scores = iter([3, 9])
+
+    def check(i, p):
+        return PromptCheck(line=i, subject_match=9, action_match=9, context_match=9, scientific_accuracy=9, visual_clarity=9,
+                           overall_relevance=92, renderable=next(scores), point_visible=9, unrelated_elements=[],
+                           misleading_elements=[], reason="r")
+    llm = VisualLLM([SceneCards(cards=[LAB])], checks=check)
+    plans = visual_plan.plan_prompts(cfg, llm, _ai_script(cfg), [3], tmp_path, "")
+    assert plans[3]["approved"] and plans[3]["attempts"] == 2
+    repair = [p for n, p in llm.prompts if n == "SceneCards"][1]
+    assert "can't render this reliably" in repair
+
+
+def test_a_rare_subject_is_described_the_same_way_in_every_prompt(env, tmp_path):
+    """Flow drew gaming dice for 'dodecahedron': the object's look now goes into every prompt that shows it."""
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    s = _ai_script(cfg, ["Setup.", "A Roman dodecahedron turns under the light.", "Archaeologists wrote it all down."],
+                   title="The Roman dodecahedron")
+    obj = _card_for(3, "The bronze dodecahedron", "turns slowly under raking light", env="a conservation lab")
+    notes = _card_for(4, "An archaeologist's field notebook", "is filled in at the trench edge", env="an excavation")
+    plans = visual_plan.plan_prompts(cfg, VisualLLM([SceneCards(cards=[obj, notes])], ARTEFACT_CTX), s, [3, 4], tmp_path, "")
+    assert "What it looks like: a hand-sized hollow bronze object" in plans[3]["prompt"]
+    assert plans[3]["prompt"].index("What it looks like") < plans[3]["prompt"].index("Setting:")
+    assert "What it looks like" not in plans[4]["prompt"]                    # only where the subject is in the scene
+    assert "not a gaming die" in visual_plan._ctx_text(ARTEFACT_CTX)        # the planner and reviewer see it too
+
+
+def test_only_a_pilot_batch_is_listed_until_the_clips_pass(env, tmp_path):
+    """Video #10 handed out 54 prompts at once; now a few go first, and the rest once at least half of them pass."""
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    s = _ai_script(cfg, [f"Line about bronze dodecahedra, part {n}." for n in range(9)])
+    lines = list(range(3, 11))
+    cards = SceneCards(cards=[LAB.model_copy(update={"line": i}) for i in lines])
+    visual_plan.request_clips(cfg, VisualLLM([cards]), s, lines, tmp_path, "")
+    doc = (tmp_path / "ai_clips" / "NEEDED.md").read_text(encoding="utf-8")
+    assert doc.count("## line_") == 5 and "3 more prompt(s) are ready" in doc
+    assert len(json.loads((tmp_path / "ai_clips" / "prompts.json").read_text(encoding="utf-8"))) == 5
+    review_dir = tmp_path / "_review"
+    (review_dir / "clips_passed.json").write_text(json.dumps(["a", "b", "c"]), encoding="utf-8")
+    (review_dir / "clip_attempts.json").write_text(json.dumps({"line_003": 54}), encoding="utf-8")
+    visual_plan.request_clips(cfg, VisualLLM([cards]), s, lines, tmp_path, "")
+    assert "3 more prompt(s)" in (tmp_path / "ai_clips" / "NEEDED.md").read_text(encoding="utf-8")   # 3 of 57: still a pilot
+    (review_dir / "clip_attempts.json").write_text(json.dumps({"line_003": 2}), encoding="utf-8")
+    visual_plan.request_clips(cfg, VisualLLM([cards]), s, lines, tmp_path, "")
+    doc = (tmp_path / "ai_clips" / "NEEDED.md").read_text(encoding="utf-8")
+    assert "more prompt(s) are ready" not in doc and doc.count("## line_") == 8   # 3 of 5 passed: proven

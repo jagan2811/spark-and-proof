@@ -25,13 +25,13 @@ No live command was run: no Claude call, no YouTube, Telegram or stock API, no c
 |---|---|---|---|
 | P0 Critical | 1 | 1 (key rotation is yours) | 0 |
 | P1 High | 0 | 0 | 0 |
-| P2 Medium | 8 | 8 | 0 |
-| P3 Low | 20 | 19 | 1 |
+| P2 Medium | 11 | 11 | 0 |
+| P3 Low | 21 | 20 | 1 |
 | P4 Informational | 4 | 2 | 2 |
-| **Total** | **33** | **30** | **3** |
+| **Total** | **37** | **34** | **3** |
 
 Counts updated after phase 1 of [ACTION_PLAN.md](ACTION_PLAN.md) (same day): AUD-13, AUD-24, AUD-29, AUD-30 and AUD-31
-fixed and verified; 26 audit tests, full suite 288 passed. Phase 2 (AUD-27): 20 coverage tests, full suite 308 passed. Phase 3 (AUD-21, AUD-22, AUD-25): 15 more tests, full suite 323 passed; AUD-22 confirmed with one live call. Phase 4 (AUD-26): `PUBLISHED` status, 6 tests, full suite 329 passed. Phase 5 (AUD-15): measured, nothing to cut yet; call log labelled by video and stage, 4 tests, full suite 333 passed. Phase 6 (AUD-14, 17, 18, 23): `produce` split, one retry policy, dead code removed, thresholds in settings; found and fixed AUD-33 (title strategies); 5 tests, full suite 338 passed. Phase 7 (your decisions): AUD-16 whole recent lessons from videos with 100+ views, AUD-28 graphify hooks removed; 3 tests, full suite 341 passed. Left: AUD-19, AUD-20, AUD-32, accepted. [ISSUE_TRACKER.md](ISSUE_TRACKER.md) has the current status.
+fixed and verified; 26 audit tests, full suite 288 passed. Phase 2 (AUD-27): 20 coverage tests, full suite 308 passed. Phase 3 (AUD-21, AUD-22, AUD-25): 15 more tests, full suite 323 passed; AUD-22 confirmed with one live call. Phase 4 (AUD-26): `PUBLISHED` status, 6 tests, full suite 329 passed. Phase 5 (AUD-15): measured, nothing to cut yet; call log labelled by video and stage, 4 tests, full suite 333 passed. Phase 6 (AUD-14, 17, 18, 23): `produce` split, one retry policy, dead code removed, thresholds in settings; found and fixed AUD-33 (title strategies); 5 tests, full suite 338 passed. Phase 7 (your decisions): AUD-16 whole recent lessons from videos with 100+ views, AUD-28 graphify hooks removed; 3 tests, full suite 341 passed. Left: AUD-19, AUD-20, AUD-32, accepted. 2026-11-14: AUD-34 to AUD-37 found and fixed from video #10's rejected Flow clips (docs/VISUALS.md); 8 tests, full suite 351 passed. [ISSUE_TRACKER.md](ISSUE_TRACKER.md) has the current status.
 
 The core safety properties were re-checked and hold: the single publishing rule, the approval fingerprint, the
 render record, the bounded script loop, per-stage failure pause, the dry-run default, no SQL or command injection

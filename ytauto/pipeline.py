@@ -263,11 +263,17 @@ def produce(cfg: Config, db: DB, llm: LLM, video: dict) -> bool:
         if (need := review.lines_needing_clips(p.shots, issues)) and not cfg.dry_run:
             _save_review(p, issues)
             plans = visual_plan.request_clips(cfg, llm, script, need, d, script_stage.FLOW_STYLE)
-            held = [i for i in need if not plans[i]["approved"]]
+            carded = [i for i in need if plans[i].get("route") == "graphic"]
+            if carded and len(carded) == len(need) and rnd < rounds:   # all explainer cards now: no Flow clip needed
+                log.append(f"Round {rnd}: {len(carded)} line(s) shown as explainer cards instead of Flow clips")
+                continue
+            held = [i for i in need if not plans[i]["approved"] and plans[i].get("route") != "graphic"]
             if held:
                 db.note(video["id"], f"no relevant AI prompt after repairs for line(s) {held}: listed in NEEDED.md for you to decide")
-            db.set_status(video["id"], Status.CLIPS_NEEDED, f"{len(need)} line(s) have no relevant Pixabay clip: make them "
-                          "in Google Flow from ai_clips/NEEDED.md, then approve to resume")
+            flow = len(need) - len(carded) - len(held)
+            db.set_status(video["id"], Status.CLIPS_NEEDED, f"{len(need)} line(s) have no relevant Pixabay clip: {flow} to "
+                          f"make in Google Flow from ai_clips/NEEDED.md (a pilot batch first if earlier clips failed), "
+                          f"{len(carded)} now explainer cards, {len(held)} for you to decide; then approve to resume")
             return False
         # Everything that doesn't need the finished file is checked first, so a failure costs no render.
         if not checked and not cfg.dry_run:

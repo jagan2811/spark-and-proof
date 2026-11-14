@@ -489,6 +489,10 @@ class VideoContext(BaseModel):
     locations: list[str]
     visual_world: str              # the environments that belong in this video (one or two sentences)
     off_limits: list[str]          # stock tropes that would mislead here (e.g. mountains for an AI paper)
+    # The main subject described physically for a video model that may not know it by name (shape, size, material,
+    # colour, distinctive features), or "" for everyday subjects. Every prompt about it carries the same description,
+    # so a rare object ("a Roman dodecahedron") is never left to the model's guess (it drew gaming dice).
+    appearance: str = ""
 
 
 class SceneCard(BaseModel):
@@ -503,7 +507,7 @@ class SceneCard(BaseModel):
     required_elements: list[str]
     forbidden_elements: list[str]
     camera: str                    # one slow move
-    method: str                    # flow | graphic: a diagram card would explain it better than video
+    method: str                    # flow | graphic: a diagram card would explain it better than video (read by code)
 
 
 class SceneCards(BaseModel):
@@ -519,6 +523,12 @@ class PromptCheck(BaseModel):
     scientific_accuracy: int
     visual_clarity: int
     overall_relevance: int         # 0-100
+    # Can a text-to-video model render this faithfully in one 8-second shot? Low for a rare object named but not
+    # described, exact counts, sizes or comparisons it must get right, an absence to show, or readable text.
+    renderable: int                # 0-10
+    # Would a viewer get THIS line's point from the clip alone? Low for claims, records, numbers or reasoning that no
+    # picture shows ("the records were never published"): those belong on an explainer card, not in a Flow clip.
+    point_visible: int             # 0-10
     unrelated_elements: list[str]
     misleading_elements: list[str]
     reason: str
@@ -536,7 +546,10 @@ class ClipCheck(BaseModel):
     matches_narration: int
     coherent: int                  # no glitches, melting objects, garbled shapes, black blocks
     overall_relevance: int         # 0-100
-    unrelated_elements: list[str]
-    misleading_elements: list[str]
+    unrelated_elements: list[str]  # notes: props or details the scene didn't ask for (shown, never a rejection alone)
+    misleading_elements: list[str]  # notes: imperfections a careful viewer might notice (shown, never a rejection alone)
     defects: list[str]
+    # Only what makes the clip wrong for this line: a different subject, something the narration contradicts, or a
+    # false impression a viewer would take away. A clip is rejected for these, never for the notes above.
+    blocking_problems: list[str]
     reason: str

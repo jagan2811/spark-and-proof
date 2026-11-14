@@ -31,8 +31,14 @@ from ..llm import LLM
 from ..schemas import ClipCheck, PromptCheck, PromptChecks, SceneCard, SceneCards, Script, VideoContext
 
 TYPES = ("literal", "explanatory", "metaphorical")
+NOT_FILMABLE = "better as an explainer card"   # a Gate 1 reason that sends the line to a card, not to more repairs
 DEFAULTS = {"min_relevance": 85, "min_subject": 8, "min_accuracy": 8, "max_prompt_repairs": 2, "max_clip_attempts": 3,
             "clip_frames": 6,
+            # Gate 1 also asks whether a video model can render the prompt and whether the clip would show the line's
+            # point; video #10 lost 44 Flow clips to prompts that were on-topic but not renderable.
+            "min_renderable": 7, "min_point_visible": 7,
+            # Clips listed in NEEDED.md at once until enough of them pass the clip check (see request_clips).
+            "flow_pilot": 5, "pilot_pass_share": 0.5,
             # Stock-footage tropes. In a prompt, any of these that neither the narration, its neighbours nor the video's
             # own context mentions is an unrelated element, whatever a reviewer says.
             "drift_words": ["mountain", "summit", "everest", "himalaya", "climber", "climbing", "peak", "cliff",
@@ -62,7 +68,8 @@ def log(d: Path, **event) -> None:
 def context(cfg: Config, llm: LLM, script: Script, d: Path) -> VideoContext:
     """The video's subject, domain, entities, real objects and visual world, from the whole script. Cached per
     script version in _review/visual_context.json."""
-    key = hashlib.sha1(json.dumps([script.title] + [l.narration for l in script.lines()]).encode()).hexdigest()[:16]
+    # "v2": contexts saved before `appearance` existed are planned again once, so a rare subject gets its description.
+    key = hashlib.sha1(json.dumps(["v2", script.title] + [l.narration for l in script.lines()]).encode()).hexdigest()[:16]
     cache = d / "_review" / "visual_context.json"
     if cache.exists():
         saved = json.loads(cache.read_text(encoding="utf-8"))
@@ -76,7 +83,12 @@ def context(cfg: Config, llm: LLM, script: Script, d: Path) -> VideoContext:
                 "institutions, papers, products, species, missions it names. objects: real things that can be shown "
                 "(instruments, hardware, documents, places). mechanisms: what it explains. visual_world: the "
                 "environments that belong in this video. off_limits: stock tropes that would mislead here (for an AI "
-                "paper: mountains, climbers, sunrises, celebrations, city skylines).\n\n"
+                "paper: mountains, climbers, sunrises, celebrations, city skylines). appearance: if the main subject "
+                "is a rare or specific object, artefact, species or machine that a text-to-video model may not know by "
+                "name, describe how it looks in one or two plain sentences a model can draw from: shape, size against "
+                "a hand or a person, material, colour, the features that make it what it is, and what it must not be "
+                "confused with (e.g. 'not a gaming die'). Use only what the script says or what is well established; "
+                "leave it empty for everyday subjects.\n\n"
                 f"Title: {script.title}\n\n{text}"),
         schema=VideoContext, effort=cfg.settings["llm"]["judge_effort"], fake=lambda: _fake_context(script))
     cache.parent.mkdir(parents=True, exist_ok=True)
@@ -88,7 +100,16 @@ def _ctx_text(ctx: VideoContext) -> str:
     return (f"Video: {ctx.topic}. Central question: {ctx.central_question}. Main subject: {ctx.main_subject} "
             f"({ctx.domain}). Names: {', '.join(ctx.entities)}. Real objects: {', '.join(ctx.objects)}. "
             f"Mechanisms: {', '.join(ctx.mechanisms)}. Places: {', '.join(ctx.locations)}. Visual world: "
-            f"{ctx.visual_world} Off limits here: {', '.join(ctx.off_limits)}.")
+            f"{ctx.visual_world} Off limits here: {', '.join(ctx.off_limits)}."
+            + (f" What the main subject looks like: {ctx.appearance}" if ctx.appearance.strip() else ""))
+
+
+def about_main_subject(card: SceneCard, ctx: VideoContext) -> bool:
+    """Whether this scene shows the video's main subject (so its physical description goes into the prompt): a
+    distinctive word of the main subject (5+ letters) appears in the card's subject, action or required elements."""
+    words = {w for w in re.findall(r"[a-z]+", ctx.main_subject.lower()) if len(w) >= 5}
+    text = " ".join([card.main_subject, card.action, *card.required_elements]).lower()
+    return any(mentions(w, text) for w in words)
 
 
 def neighbours(script: Script, i: int) -> dict:
@@ -100,10 +121,12 @@ def neighbours(script: Script, i: int) -> dict:
 
 # ---------------------------------------------------------------- Gate 0: the scene card, and the prompt built from it
 
-def assemble(card: SceneCard, style: str) -> str:
-    """The prompt, in a fixed order code controls: subject and action, environment, required elements, camera, then
-    the channel's style. The style can only ever come after the subject."""
+def assemble(card: SceneCard, style: str, appearance: str = "") -> str:
+    """The prompt, in a fixed order code controls: subject and action, what the subject looks like (the video's fixed
+    description, for a rare subject), environment, required elements, camera, then the channel's style. The style can
+    only ever come after the subject."""
     parts = [f"{card.main_subject.strip().rstrip('.')}: {card.action.strip().rstrip('.')}.",
+             f"What it looks like: {appearance.strip().rstrip('.')}." if appearance.strip() else "",
              f"Setting: {card.environment.strip().rstrip('.')}." if card.environment.strip() else "",
              f"In frame: {', '.join(e.strip() for e in card.required_elements if e.strip())}." if card.required_elements else "",
              f"Camera: {card.camera.strip().rstrip('.')}." if card.camera.strip() else "",
@@ -137,11 +160,25 @@ def cards(cfg: Config, llm: LLM, script: Script, ctx: VideoContext, lines: list[
                 "- environment: where, consistent with the scenes before and after.\n"
                 "- required_elements: 2-5 things that must be in frame. forbidden_elements: anything that would mislead "
                 "here, starting with the video's off-limits list.\n"
-                "- camera: one slow move. method: graphic if a labelled diagram would explain it better than video.\n"
+                "- camera: one slow move.\n"
+                "- method: exactly 'flow' or 'graphic'. graphic when the line's point is a claim, a number, a comparison, "
+                "a record, an absence or reasoning that no single shot shows (it becomes an explainer card, not a Flow "
+                "clip); flow only when one real-looking 8-second shot can show it.\n"
+                "Write for what a text-to-video model can render reliably: one clear subject and one simple action; "
+                "no exact counts, sizes or comparisons the clip must get right, no absences to show, no maps with "
+                "precise markers. If the subject is the video's main subject and the context gives its appearance, "
+                "describe it that way, never by its name alone.\n"
                 "No text, numbers, logos or real people's faces in frame; don't invent facts the script doesn't state.\n\n"
                 f"{_ctx_text(ctx)}\n\n" + "\n\n".join(blocks)),
         schema=SceneCards, effort=cfg.settings["llm"]["writer_effort"], fake=lambda: _fake_cards(lines, ctx))
-    return {c.line: c for c in result.cards if c.line in lines}
+    return {c.line: c.model_copy(update={"method": method_of(c)}) for c in result.cards if c.line in lines}
+
+
+def method_of(card: SceneCard) -> str:
+    """'graphic' or 'flow'. The model's answer isn't constrained (video #10's cards said 'video', 'ai_video'), so any
+    mention of a graphic, diagram or card means graphic; everything else is a Flow clip."""
+    m = (card.method or "").lower()
+    return "graphic" if any(w in m for w in ("graphic", "diagram", "card", "chart", "map")) else "flow"
 
 
 # ---------------------------------------------------------------- Gate 1: is the prompt about the narration?
@@ -174,6 +211,11 @@ def decide(cfg: Config, script: Script, ctx: VideoContext, card: SceneCard, prom
         out.append(f"subject match {check.subject_match}/10 (needs {s['min_subject']})")
     if check.scientific_accuracy < s["min_accuracy"]:
         out.append(f"scientific accuracy {check.scientific_accuracy}/10 (needs {s['min_accuracy']})")
+    if check.point_visible < s["min_point_visible"]:
+        out.append(f"{NOT_FILMABLE}: the line's point can't be seen in a clip ({check.point_visible}/10)")
+    if check.renderable < s["min_renderable"]:
+        out.append(f"a video model can't render this reliably ({check.renderable}/10): describe the subject plainly, "
+                   "one subject and one simple action, nothing exact to count or compare")
     if check.misleading_elements:
         out.append(f"misleading: {', '.join(check.misleading_elements)}")
     if check.unrelated_elements:
@@ -200,8 +242,12 @@ def review(cfg: Config, llm: LLM, script: Script, ctx: VideoContext, prompts: di
                "words with the narration but shows something else is not relevant.",
         prompt=("For each prompt, score 0-10: subject_match (does it show what THIS line is about?), action_match, "
                 "context_match (does it belong in this video and next to the lines before and after?), "
-                "scientific_accuracy (would a viewer learn anything false from it?), visual_clarity; overall_relevance "
-                "0-100. List unrelated_elements (objects, places or people the script doesn't call for) and "
+                "scientific_accuracy (would a viewer learn anything false from it?), visual_clarity; "
+                "renderable (could a text-to-video model render it faithfully in one 8-second shot? low for a rare "
+                "object named but not described, exact counts, sizes or comparisons it must get right, an absence to "
+                "show, maps with precise markers, readable text); point_visible (would a viewer get THIS line's point "
+                "from the clip alone? low for claims, records, numbers or reasoning that no picture shows); "
+                "overall_relevance 0-100. List unrelated_elements (objects, places or people the script doesn't call for) and "
                 "misleading_elements (anything implying an event, result or place that isn't real). Ignore the channel "
                 "style sentence at the end of each prompt and the 'Not in frame' list.\n\n"
                 f"{_ctx_text(ctx)}\n\n" + "\n\n".join(blocks)),
@@ -212,24 +258,34 @@ def review(cfg: Config, llm: LLM, script: Script, ctx: VideoContext, prompts: di
 def plan_prompts(cfg: Config, llm: LLM, script: Script, lines: list[int], d: Path, style: str,
                  feedback: dict[int, str] | None = None) -> dict[int, dict]:
     """Scene card, prompt and Gate 1 for each line, repaired up to visuals.max_prompt_repairs times. Returns
-    {line: {"prompt", "card", "approved", "why", "attempts"}}; a line still failing is not approved and says why."""
+    {line: {"prompt", "card", "approved", "why", "attempts", "route"}}; a line still failing is not approved and says
+    why. `route` is "flow" (a Flow clip), "graphic" (its point needs an explainer card, so no Flow credits are spent
+    and no repairs are tried: no prompt makes a claim filmable) or "decide" (no prompt passed: yours to decide)."""
     ctx = context(cfg, llm, script, d)
     todo, done, fb = list(lines), {}, dict(feedback or {})
     for attempt in range(1 + int(settings(cfg)["max_prompt_repairs"])):
         if not todo:
             break
         planned = cards(cfg, llm, script, ctx, todo, fb)
-        prompts = {i: assemble(c, style) for i, c in planned.items()}
+        graphic = {i for i, c in planned.items() if c.method == "graphic"}
+        prompts = {i: assemble(c, style, ctx.appearance if about_main_subject(c, ctx) else "")
+                   for i, c in planned.items() if i not in graphic}
         checks = review(cfg, llm, script, ctx, prompts) if prompts else {}
         failed = []
         for i in todo:
             card = planned.get(i)
-            why = ["no scene card was returned for this line"] if card is None else \
-                decide(cfg, script, ctx, card, prompts[i], checks.get(i))
+            if i in graphic:
+                why = [f"{NOT_FILMABLE}: the scene plan says a diagram shows this line better than video"]
+            elif card is None:
+                why = ["no scene card was returned for this line"]
+            else:
+                why = decide(cfg, script, ctx, card, prompts[i], checks.get(i))
             log(d, kind="prompt", line=i, attempt=attempt + 1, card=card.model_dump() if card else None,
                 prompt=prompts.get(i, ""), check=checks[i].model_dump() if i in checks else None, problems=why)
-            done[i] = {"prompt": prompts.get(i, ""), "card": card, "approved": not why, "why": why, "attempts": attempt + 1}
-            if why:
+            route = "flow" if not why else "graphic" if any(w.startswith(NOT_FILMABLE) for w in why) else "decide"
+            done[i] = {"prompt": prompts.get(i, ""), "card": card, "approved": not why, "why": why,
+                       "attempts": attempt + 1, "route": route}
+            if route == "decide":
                 failed.append(i)
                 fb[i] = "; ".join(why) + (f" (it was: {prompts[i][:200]})" if prompts.get(i) else "")
         todo = failed
@@ -238,26 +294,72 @@ def plan_prompts(cfg: Config, llm: LLM, script: Script, lines: list[int], d: Pat
 
 # ---------------------------------------------------------------- NEEDED.md
 
+def clip_record(d: Path) -> tuple[int, int]:
+    """(clips that passed the clip check, clips it rejected) for this video so far."""
+    passed_file, tries_file = d / "_review" / "clips_passed.json", d / "_review" / "clip_attempts.json"
+    passed = len(json.loads(passed_file.read_text(encoding="utf-8"))) if passed_file.exists() else 0
+    rejected = sum(json.loads(tries_file.read_text(encoding="utf-8")).values()) if tries_file.exists() else 0
+    return passed, rejected
+
+
+def batch(cfg: Config, d: Path, ready: list[int]) -> list[int]:
+    """Which ready prompts to hand out now. Until visuals.flow_pilot clips of this video have been checked and at
+    least visuals.pilot_pass_share of them passed, only a pilot batch: video #10 asked for 54 clips at once and the
+    clip check rejected 51, so the whole approach is tried on a few lines before credits are spent on all of them."""
+    s = settings(cfg)
+    passed, rejected = clip_record(d)
+    checked = passed + rejected
+    proven = checked >= s["flow_pilot"] and passed >= s["pilot_pass_share"] * checked
+    return ready if proven else ready[:int(s["flow_pilot"])]
+
+
 def request_clips(cfg: Config, llm: LLM, script: Script, lines: list[int], d: Path, style: str) -> dict[int, dict]:
-    """Writes ai_clips/NEEDED.md and records each line's card and approved prompt in ai_clips/prompts.json (what the
-    clip is checked against later). Lines whose prompt never passed Gate 1 are listed for you to decide, not as a
-    ready prompt."""
+    """Writes ai_clips/NEEDED.md and records each listed line's card and approved prompt in ai_clips/prompts.json (what
+    the clip is checked against later). Lines whose point a clip can't show get explainer cards instead (no Flow
+    credits); lines whose prompt never passed Gate 1 are listed for you to decide, not as a ready prompt; and while the
+    video hasn't shown that its clips pass, only a pilot batch of the ready prompts is listed (`batch`)."""
     clips = d / "ai_clips"
     clips.mkdir(parents=True, exist_ok=True)
     rejected = _rejections(d)
     plans = plan_prompts(cfg, llm, script, lines, d, style, {i: r for i, r in rejected.items() if i in lines})
     all_lines = script.lines()
     ready = [i for i in lines if plans[i]["approved"]]
-    doc = [f"# Clips to make in Google Flow: {len(ready)}\n",
+    now = batch(cfg, d, ready)
+    later = [i for i in ready if i not in now]
+    to_card = [i for i in lines if plans[i].get("route") == "graphic"]
+    carded = []
+    if to_card and not cfg.dry_run:
+        from . import graphics   # (lazy: graphics imports assets, which this module must not pull in at import)
+        carded = graphics.add(cfg, llm, script, d, to_card)
+    held = [i for i in lines if plans[i].get("route") == "decide"]
+
+    from . import flow_credits
+    ledger = flow_credits.summary(d)
+    passed, failed = clip_record(d)
+    doc = [f"# Clips to make in Google Flow now: {len(now)}\n",
            "Veo 3.1 Lite, 16:9, 8 seconds. Save each clip in this folder under its name. Every prompt below passed the "
-           "relevance check; each clip you save is checked against it before it is used.\n"]
-    for i in ready:
+           "relevance and renderability checks; each clip you save is checked before it is used. Make only the clips "
+           "listed under a `line_NNN.mp4` heading: nothing else in this file is a prompt.\n",
+           f"Flow credits for this video: {ledger['spent']} of {ledger['budget']} used. Clips checked so far: "
+           f"{passed} passed, {failed} rejected.\n"]
+    if later:
+        doc.append(f"A pilot batch: {len(later)} more prompt(s) are ready and will be listed once enough of these clips "
+                   "pass the check, so credits aren't spent on all of them before the approach is proven.\n")
+    for i in now:
         c = plans[i]["card"]
         doc += [f"## line_{i:03d}.mp4\n", f"Narration: {all_lines[i].narration}\n",
                 f"Shows: {c.main_subject} ({c.visual_type})" + (f"; previous clip rejected: {rejected[i]}" if i in rejected else "") + "\n",
                 f"```text\n{plans[i]['prompt']}\n```\n"]
-    if held := [i for i in lines if not plans[i]["approved"]]:
-        doc += ["## Needs your decision\n", "No prompt for these lines passed the relevance check after "
+    if to_card:
+        doc += ["## Explainer cards instead (don't make these in Flow)\n",
+                "Their point is a claim, number, comparison or record that a clip can't show. "
+                + (f"{len(carded)} now have an explainer card; " if carded else "")
+                + "a card you'd rather replace can be edited in graphics.json.\n"]
+        doc += [f"- line_{i:03d}: \"{all_lines[i].narration[:120]}\"" + (" (card added)" if i in carded else "") + "\n"
+                for i in to_card]
+    if held:
+        doc += ["## Needs your decision (no prompt here: don't make these in Flow as they are)\n",
+                "No prompt for these lines passed the checks after "
                 f"{settings(cfg)['max_prompt_repairs']} repairs. Write one yourself, use an explainer card, or rewrite the "
                 "line's visual note.\n"]
         doc += [f"- line_{i:03d}: \"{all_lines[i].narration[:120]}\". Last problems: {'; '.join(plans[i]['why'])[:300]}\n"
@@ -265,10 +367,10 @@ def request_clips(cfg: Config, llm: LLM, script: Script, lines: list[int], d: Pa
     (clips / "NEEDED.md").write_text("\n".join(doc), encoding="utf-8")
     store, cards_file = clips / "prompts.json", d / "_review" / "scene_cards.json"
     known = json.loads(store.read_text(encoding="utf-8")) if store.exists() else {}
-    known.update({f"line_{i:03d}": plans[i]["prompt"] for i in ready})
+    known.update({f"line_{i:03d}": plans[i]["prompt"] for i in now})
     store.write_text(json.dumps(known, indent=1, ensure_ascii=False), encoding="utf-8")
     saved = json.loads(cards_file.read_text(encoding="utf-8")) if cards_file.exists() else {}
-    saved.update({f"line_{i:03d}": plans[i]["card"].model_dump() for i in ready})
+    saved.update({f"line_{i:03d}": plans[i]["card"].model_dump() for i in now})
     cards_file.parent.mkdir(parents=True, exist_ok=True)
     cards_file.write_text(json.dumps(saved, indent=1, ensure_ascii=False), encoding="utf-8")
     return plans
@@ -328,7 +430,10 @@ def check_clip(cfg: Config, llm: LLM, script: Script, i: int, clip: Path, card: 
                 "plays under and the scene it was made for. Score 0-10: subject_visible, action_visible, "
                 "elements_present, matches_narration, coherent (no glitches, melting or garbled objects, black blocks, "
                 "objects appearing from nowhere); overall_relevance 0-100. List unrelated_elements, misleading_elements "
-                "and defects, each with the frame where you see it.\n\n"
+                "and defects, each with the frame where you see it: these are notes. Then blocking_problems: ONLY what "
+                "makes this clip wrong for this line: it shows a different subject, it contradicts what the narration "
+                "says, or a viewer would take away something false. Leave out minor imperfections, harmless props, and "
+                "details a viewer wouldn't notice at normal speed; an empty list is the right answer for a usable clip.\n\n"
                 f"Line {i} [{n['section']}]: {n['now']}\n(before: {n['before']} | after: {n['after']})\n{want}"),
         schema=ClipCheck, effort=cfg.settings["llm"]["judge_effort"], images=[sheet], fake=lambda: _fake_clip())
     out = []
@@ -338,12 +443,14 @@ def check_clip(cfg: Config, llm: LLM, script: Script, i: int, clip: Path, card: 
         out.append(f"subject visible {result.subject_visible}/10")
     if result.coherent < 7:
         out.append(f"visual defects ({'; '.join(result.defects) or 'incoherent'})")
-    if result.misleading_elements:
-        out.append(f"misleading: {', '.join(result.misleading_elements)}")
-    if result.unrelated_elements:
-        out.append(f"unrelated: {', '.join(result.unrelated_elements)}")
-    log(d, kind="clip", line=i, file=clip.name, check=result.model_dump(), problems=out)
-    return out
+    if result.blocking_problems:
+        out.append(f"wrong for this line: {'; '.join(result.blocking_problems)}")
+    # The reviewer's notes never reject a clip on their own (video #10 lost 10 clips that passed every score to notes
+    # such as "neutral museum-style prop, not a problem"); when it is rejected anyway, they tell the next prompt more.
+    notes = [f"misleading: {', '.join(result.misleading_elements)}"] * bool(result.misleading_elements) \
+        + [f"unrelated: {', '.join(result.unrelated_elements)}"] * bool(result.unrelated_elements)
+    log(d, kind="clip", line=i, file=clip.name, check=result.model_dump(), problems=out, notes=notes)
+    return out + notes if out else []
 
 
 def _sha(path: Path) -> str:
@@ -422,10 +529,11 @@ def _fake_cards(lines: list[int], ctx: VideoContext) -> SceneCards:
 
 def _fake_checks(prompts: dict[int, str]) -> PromptChecks:
     return PromptChecks(checks=[PromptCheck(line=i, subject_match=9, action_match=9, context_match=9, scientific_accuracy=9,
-                                            visual_clarity=9, overall_relevance=90, unrelated_elements=[],
-                                            misleading_elements=[], reason="dry run") for i in prompts])
+                                            visual_clarity=9, overall_relevance=90, renderable=9, point_visible=9,
+                                            unrelated_elements=[], misleading_elements=[], reason="dry run") for i in prompts])
 
 
 def _fake_clip() -> ClipCheck:
     return ClipCheck(subject_visible=9, action_visible=9, elements_present=9, matches_narration=9, coherent=9,
-                     overall_relevance=90, unrelated_elements=[], misleading_elements=[], defects=[], reason="dry run")
+                     overall_relevance=90, unrelated_elements=[], misleading_elements=[], defects=[], blocking_problems=[],
+                     reason="dry run")

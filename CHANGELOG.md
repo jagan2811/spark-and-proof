@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-11-14: Flow clips that fit their lines (video #10: 51 of 54 rejected)
+
+Root causes and evidence: docs/VISUALS.md, section "2026-11-14".
+
+- **Gate 2 rejects a clip only for real problems** (`blocking_problems`: a different subject, a contradiction, a false
+  impression) or low scores; the reviewer's notes are kept but never reject a usable clip alone (10 did).
+- **Gate 1 checks a prompt can be rendered** (`renderable`) and that a clip would show the line's point
+  (`point_visible`); lines whose point needs a diagram become explainer cards (`graphics.add`), not Flow clips.
+- **The scene plan's `method` is read**: diagram lines never reach Flow.
+- **A rare subject is described physically in every prompt** (`VideoContext.appearance`).
+- **A pilot batch first**: 5 clips until half of the checked clips pass, then the rest. `NEEDED.md` shows credits used.
+- New settings `visuals.min_renderable`, `min_point_visible` (7), `flow_pilot` (5), `pilot_pass_share` (0.5).
+- 8 tests.
+
 ## 2026-11-14: Google Flow credit ledger
 
 - **`media/<id>/_review/flow_credits.json`** records every Flow generation with the credits Flow charged and its

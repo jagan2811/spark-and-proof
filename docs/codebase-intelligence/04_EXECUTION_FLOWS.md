@@ -184,7 +184,8 @@ title in `idea.chosen_title`, which `script.lock_title` re-applies after every r
    plan, tag + preview vetting, downloads to `media/_stock`, AI clips and graphics take priority, labels drawn) →
    up to 2× `script.revisualize` for uncovered lines → `review.footage` (contact sheets to Claude) →
    `review.settle` → swap rejected stock (`review_exclude.json`) and loop.
-7. Lines still without relevant footage → `visual_plan.request_clips` (scene cards, **Gate 1** prompt review, up to 2
+7. Lines still without relevant footage → `visual_plan.request_clips` (scene cards; diagram lines and lines whose point
+   no clip shows → explainer cards via `graphics.add`; **Gate 1** relevance and renderability review, up to 2
    repairs) → `ai_clips/NEEDED.md` + `prompts.json` → **`CLIPS_NEEDED`**, return.
 8. First time only: `judge(planned)` before rendering: `package()` (title plan, hashtags, metadata, thumbnail plan,
    thumbnails, A/B pairs, `review.thumbnails`, up to 3 rounds) → `review.checklist` → `virality.score` (3 judges,

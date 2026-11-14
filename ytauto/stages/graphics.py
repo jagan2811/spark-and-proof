@@ -233,6 +233,23 @@ def plan(cfg: Config, llm: LLM, script: Script, d: Path) -> int:
     return len(chosen)
 
 
+def add(cfg: Config, llm: LLM, script: Script, d: Path, lines: list[int]) -> list[int]:
+    """Explainer cards for these lines, merged into graphics.json: lines whose point no video clip can show (Gate 1
+    sends them here instead of to Google Flow). Returns the lines that got a card; a line with a made clip keeps it."""
+    n = len(script.lines())
+    want = [i for i in lines if 0 <= i < n and not (d / "ai_clips" / f"line_{i:03d}.mp4").exists()]
+    if not want:
+        return []
+    current = load(d)
+    result = _ask(cfg, llm, script, (
+        f"Design an explainer graphic for each of these lines, and only these: {', '.join(map(str, want))}. Their "
+        "point is a claim, a number, a comparison, a record or reasoning that video can't show, so the card must make "
+        "that point plainly with the line's own words and numbers."))
+    new = {g.line: g for g in result.graphics if g.line in want and g.kind in DRAW}
+    _save(d, {"lines": current["lines"] | new, "symbol": current["symbol"]})
+    return sorted(new)
+
+
 def thumbnail_bg(symbol: str, out: Path, w: int = 1280, h: int = 720) -> None:
     """Thumbnail background for abstract subjects: a wall of pages with one bright, circled symbol."""
     rng = random.Random(symbol)

@@ -41,7 +41,7 @@ minutes from publishing; after that, `show <id>` tells you to upload `short.mp4`
 |---|---|---|
 | `SCRIPT_NEEDS_REVIEW` | The script did not pass within the limits. `script_review.md` ends with why the loop stopped. | Edit or `improve <id>`, or `approve <id>` to accept it as it is |
 | `EVALUATION_FAILED` | A judge, the fact check or the audit could not finish, so nothing was scored | `improve <id>` to evaluate again. `approve <id> --accept-unevaluated` accepts it unscored |
-| `CLIPS_NEEDED` | Some lines have no usable stock footage; the list is `ai_clips/NEEDED.md`. Every prompt in it passed the relevance check; lines under "Needs your decision" didn't | Make the clips in Google Flow, save them in `ai_clips/`, `approve <id>`. Each clip is checked before it is used; a rejected one is moved to `ai_clips/rejected/` with the reason |
+| `CLIPS_NEEDED` | Some lines have no usable stock footage; the list is `ai_clips/NEEDED.md`. Every prompt under a `line_NNN.mp4` heading passed the relevance and renderability checks; until this video's clips have proven they pass, only a pilot batch (5) is listed. Lines whose point no clip can show are listed as explainer cards (made automatically, no Flow credits); lines under "Needs your decision" have no usable prompt | Make only the clips under `line_NNN.mp4` headings in Google Flow, save them in `ai_clips/`, `approve <id>`. Each clip is checked before it is used; a rejected one is moved to `ai_clips/rejected/` with the reason, and the next batch is listed once enough pass |
 | `QA_FAILED` | A check failed; `checklist.md` and `virality.md` say which | Fix it, then `retry <id>` |
 | "paused: it failed 3 times in a row" | The same stage errored on 3 runs | Fix the cause, then `retry <id>` |
 | "Upload blocked" | The approval no longer matches the files, or a gate is not passed | `virality <id>` to rescore, then `approve <id>` |
@@ -105,6 +105,8 @@ The file is checked at startup; a wrong type or a value outside its range stops 
 | `analytics.lessons_entries`, `lessons_chars` | 10, 2000 | Whole lessons entries the writer and brief see, newest first |
 | `render.max_shot_seconds` | 5.0 | A cut at least this often |
 | `llm.cli_timeout_minutes` | 15 | A Claude Code call still running after this is an error |
+| `visuals.min_renderable`, `min_point_visible` | 7, 7 | Gate 1: a prompt a video model can't render goes back for repair; a line whose point no clip shows becomes an explainer card |
+| `visuals.flow_pilot`, `pilot_pass_share` | 5, 0.5 | Flow clips listed at once until this many have been checked and this share passed |
 | `pipeline.max_stage_failures` | 3 | Failures in a row before a stage is paused |
 
 ### Speed (`llm`, `render`)
