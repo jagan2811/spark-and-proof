@@ -57,6 +57,12 @@ def main() -> None:
     st_.add_argument("id", type=int)
     st_.add_argument("--impressions", type=int, required=True)
     st_.add_argument("--ctr", type=float, required=True, help="impressions click-through rate in percent, e.g. 3.4")
+    cr = sub.add_parser("credits", help="Google Flow credit ledger for a video (budget 800)")
+    cr.add_argument("id", type=int)
+    cr.add_argument("--line", type=int, help="record a generation for this script line")
+    cr.add_argument("--credits", type=int, help="credits Flow charged for it")
+    cr.add_argument("--outcome", default="ok", choices=["ok", "failed", "rejected"])
+    cr.add_argument("--note", default="")
     sub.add_parser("diagnose", help="funnel diagnosis of every published video from its latest analytics")
     cl = sub.add_parser("calls", help="Claude calls from llm_times.jsonl by video and stage: count, minutes, cost")
     cl.add_argument("--video", type=int, help="only this video")
@@ -83,7 +89,7 @@ def main() -> None:
 
 # Commands that write to a video's row or files (they wait for a running `run`).
 WRITES = {"approve", "reject", "improve", "rebrief", "research", "title", "retry", "virality", "studio",
-          "performance"}   # add "credits" with the Flow-credits command
+          "performance", "credits"}
 
 
 def _dispatch(args: argparse.Namespace, cfg, db: DB) -> None:
@@ -225,6 +231,14 @@ def _dispatch(args: argparse.Namespace, cfg, db: DB) -> None:
         db.update(args.id, metadata=meta)
         db.note(args.id, f"Studio numbers recorded: {args.impressions:,} impressions, {args.ctr}% CTR")
         print(f"#{args.id}: recorded {args.impressions:,} impressions at {args.ctr}% CTR")
+    elif args.cmd == "credits":
+        from .stages import flow_credits
+        d = cfg.video_dir(args.id)
+        if args.line is not None:
+            if args.credits is None:
+                raise SystemExit("--credits is required with --line")
+            flow_credits.record(d, args.line, args.credits, args.outcome, args.note)
+        print(flow_credits.report(d))
     elif args.cmd == "calls":
         from .llm import call_summary
         print(call_summary(args.video))

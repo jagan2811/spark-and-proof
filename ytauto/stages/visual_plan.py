@@ -395,6 +395,8 @@ def check_new_clips(cfg: Config, llm: LLM, script: Script, d: Path) -> dict[int,
         (clips / "rejected").mkdir(exist_ok=True)
         target = clips / "rejected" / f"{f.stem}_{counts[key]}.mp4"
         shutil.move(str(f), str(target))
+        from . import flow_credits
+        flow_credits.mark_rejected(d, i)
         rejected_now[i] = history[i] = "; ".join(why)
     passed_file.write_text(json.dumps(sorted(passed)), encoding="utf-8")
     tries_file.write_text(json.dumps({str(k): v for k, v in history.items()}, indent=1, ensure_ascii=False), encoding="utf-8")

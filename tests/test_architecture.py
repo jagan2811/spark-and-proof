@@ -1153,3 +1153,15 @@ def test_rebrief_plans_around_the_chosen_story_and_keeps_the_old_brief(env, monk
             return fake()
     b = brief.make(cfg, Planner(), {"title": "t", "premise": "p", "pillar": "how_it_works", "idea": {}}, story="The Evidence Court")
     assert "THE STORY IS CHOSEN: The Evidence Court" in seen[0] and b.chosen_concept == 0
+
+
+def test_flow_credits_ledger(tmp_path):
+    from ytauto.stages import flow_credits as fc
+    fc.record(tmp_path, 3, 100)
+    fc.record(tmp_path, 3, 100)
+    fc.mark_rejected(tmp_path, 3)
+    fc.record(tmp_path, 5, 50, "failed")
+    s = fc.summary(tmp_path)
+    assert s["spent"] == 250 and s["remaining"] == 550 and s["generations"] == 3
+    assert s["wasted_credits"] == 150 and s["kept_clips"] == 1
+    assert fc.allowed(tmp_path, 550) and not fc.allowed(tmp_path, 551)
