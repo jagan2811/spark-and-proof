@@ -105,8 +105,8 @@ The file is checked at startup; a wrong type or a value outside its range stops 
 | `analytics.lessons_entries`, `lessons_chars` | 10, 2000 | Whole lessons entries the writer and brief see, newest first |
 | `render.max_shot_seconds` | 5.0 | A cut at least this often |
 | `llm.cli_timeout_minutes` | 15 | A Claude Code call still running after this is an error |
-| `visuals.min_renderable`, `min_point_visible` | 7, 7 | Gate 1: a prompt a video model can't render goes back for repair; a line whose point no clip shows becomes an explainer card |
-| `visuals.flow_pilot`, `pilot_pass_share` | 5, 0.5 | Flow clips listed at once until this many have been checked and this share passed |
+| `visuals.min_renderable`, `min_point_visible` | 6, 4 | Gate 1: a prompt a video model can't render goes back for repair; a line with nothing to film becomes an explainer card |
+| `visuals.flow_pilot`, `pilot_pass_share` | 5, 0.5 | Flow clips listed at once until, of the last 2 × this many checks, at least this many were made and this share passed |
 | `pipeline.max_stage_failures` | 3 | Failures in a row before a stage is paused |
 
 ### Speed (`llm`, `render`)

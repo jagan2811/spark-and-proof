@@ -149,3 +149,19 @@ the result was judged on details a viewer wouldn't notice.
   have real blocking problems. Lines 24, 64 and 93 failed on relevance alone: 68, 72 and 72 this time against 88, 90
   and 86 the first time. One clip-check run swings by up to 20 points, so a borderline clip can pass or fail by chance.
 - The new checks are proven with stubbed answers (8 tests), not yet on a live run.
+
+### Live re-plan and recalibration (2026-11-14)
+
+The first live re-plan of video #10 over-corrected: 34 of the 35 lines still needing footage became explainer cards,
+the opening line included. `point_visible` was being scored as "does the clip prove the claim", so any line with an
+argument in it scored under 7. Changed:
+
+- `min_point_visible` is 4 and the reviewer scores 0-3 only when a line has nothing to film; the narration over a
+  clip carries the point. The planner picks `graphic` only for numbers, comparisons, maps, timelines and quotations.
+- `SceneCard.shows_main_subject` (set by the planner) decides when "What it looks like" is added; a name match had put
+  the dodecahedron on line 63's tiles and teeth.
+- The pilot looks at the last `2 × flow_pilot` clip checks, so old rejects don't keep a video on pilots forever.
+
+Second re-plan (live, 34 cards set aside first): 3 ready Flow prompts (lines 62, 63, 85), 12 explainer cards
+(8, 21, 30, 42, 53, 71, 75, 80, 83, 88, 92, 99), 20 lines held for a decision. 13 of the held lines fail only or
+mainly on `renderable` 6 against 7, so `min_renderable` is now 6.

@@ -103,8 +103,8 @@ visuals:                   # AI clips: scene cards, the prompt check (Gate 1) an
   max_prompt_repairs: 2    # rewrites of a failing prompt before the line is left to you
   max_clip_attempts: 3     # rejected clips for one line before the last one is kept for you to judge
   clip_frames: 6           # frames sampled across a clip for the clip check
-  min_renderable: 7        # Gate 1: a prompt a video model can't render reliably (0-10) goes back for repair
-  min_point_visible: 7     # Gate 1: a line whose point a clip can't show (0-10) becomes an explainer card
+  min_renderable: 6        # Gate 1: a prompt a video model can't render reliably (0-10) goes back for repair (6: video #10 held 13 good lines at 6)
+  min_point_visible: 4     # Gate 1: a line with nothing to film (point_visible 0-3) becomes an explainer card
   flow_pilot: 5            # clips listed in NEEDED.md at once until this many have been checked ...
   pilot_pass_share: 0.5    # ... and at least this share of them passed
 

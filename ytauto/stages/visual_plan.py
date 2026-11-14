@@ -36,7 +36,9 @@ DEFAULTS = {"min_relevance": 85, "min_subject": 8, "min_accuracy": 8, "max_promp
             "clip_frames": 6,
             # Gate 1 also asks whether a video model can render the prompt and whether the clip would show the line's
             # point; video #10 lost 44 Flow clips to prompts that were on-topic but not renderable.
-            "min_renderable": 7, "min_point_visible": 7,
+            # point_visible under this sends a line to an explainer card. 4 (not 7): on video #10's re-plan a 7 turned
+            # filmable lines (the opening find, a metal detectorist, a figurine) into cards; 0-3 means nothing to film.
+            "min_renderable": 6, "min_point_visible": 4,
             # Clips listed in NEEDED.md at once until enough of them pass the clip check (see request_clips).
             "flow_pilot": 5, "pilot_pass_share": 0.5,
             # Stock-footage tropes. In a prompt, any of these that neither the narration, its neighbours nor the video's
@@ -105,11 +107,10 @@ def _ctx_text(ctx: VideoContext) -> str:
 
 
 def about_main_subject(card: SceneCard, ctx: VideoContext) -> bool:
-    """Whether this scene shows the video's main subject (so its physical description goes into the prompt): a
-    distinctive word of the main subject (5+ letters) appears in the card's subject, action or required elements."""
-    words = {w for w in re.findall(r"[a-z]+", ctx.main_subject.lower()) if len(w) >= 5}
-    text = " ".join([card.main_subject, card.action, *card.required_elements]).lower()
-    return any(mentions(w, text) for w in words)
+    """Whether this scene shows the video's main subject (so its physical description goes into the prompt): the
+    planner says so on the card. Word matching gave a shot of "Roman clay roof tile" the description of a Roman
+    dodecahedron (video #10, line 63), so it is the planner's call, not a guess from shared words."""
+    return bool(card.shows_main_subject) and bool(ctx.appearance.strip())
 
 
 def neighbours(script: Script, i: int) -> dict:
@@ -161,9 +162,12 @@ def cards(cfg: Config, llm: LLM, script: Script, ctx: VideoContext, lines: list[
                 "- required_elements: 2-5 things that must be in frame. forbidden_elements: anything that would mislead "
                 "here, starting with the video's off-limits list.\n"
                 "- camera: one slow move.\n"
-                "- method: exactly 'flow' or 'graphic'. graphic when the line's point is a claim, a number, a comparison, "
-                "a record, an absence or reasoning that no single shot shows (it becomes an explainer card, not a Flow "
-                "clip); flow only when one real-looking 8-second shot can show it.\n"
+                "- method: exactly 'flow' or 'graphic'. graphic ONLY for what a labelled diagram shows better than any "
+                "picture: numbers to read, a size or count comparison, a map, a timeline, or a quotation to be read on "
+                "screen (it becomes an explainer card, not a Flow clip). Everything else is flow, argument lines "
+                "included: the narration makes the argument, the shot shows the object, place or work it is about.\n"
+                "- shows_main_subject: true only if the video's main subject itself is in frame in this scene (then its "
+                "fixed appearance is added to the prompt); false for scenes of other things, even ones found with it.\n"
                 "Write for what a text-to-video model can render reliably: one clear subject and one simple action; "
                 "no exact counts, sizes or comparisons the clip must get right, no absences to show, no maps with "
                 "precise markers. If the subject is the video's main subject and the context gives its appearance, "
@@ -212,7 +216,7 @@ def decide(cfg: Config, script: Script, ctx: VideoContext, card: SceneCard, prom
     if check.scientific_accuracy < s["min_accuracy"]:
         out.append(f"scientific accuracy {check.scientific_accuracy}/10 (needs {s['min_accuracy']})")
     if check.point_visible < s["min_point_visible"]:
-        out.append(f"{NOT_FILMABLE}: the line's point can't be seen in a clip ({check.point_visible}/10)")
+        out.append(f"{NOT_FILMABLE}: nothing in this line to film ({check.point_visible}/10)")
     if check.renderable < s["min_renderable"]:
         out.append(f"a video model can't render this reliably ({check.renderable}/10): describe the subject plainly, "
                    "one subject and one simple action, nothing exact to count or compare")
@@ -245,8 +249,11 @@ def review(cfg: Config, llm: LLM, script: Script, ctx: VideoContext, prompts: di
                 "scientific_accuracy (would a viewer learn anything false from it?), visual_clarity; "
                 "renderable (could a text-to-video model render it faithfully in one 8-second shot? low for a rare "
                 "object named but not described, exact counts, sizes or comparisons it must get right, an absence to "
-                "show, maps with precise markers, readable text); point_visible (would a viewer get THIS line's point "
-                "from the clip alone? low for claims, records, numbers or reasoning that no picture shows); "
+                "show, maps with precise markers, readable text); point_visible (is there something real to film that "
+                "this line is about, with the narration over it carrying the point? The narration does the explaining, "
+                "so a shot of the object, place, person's work or event the line mentions scores high. Score 0-3 ONLY "
+                "when the line is pure argument, a quotation or a statement about records with nothing to film, "
+                "4-6 when the shot is loosely tied to the line, 7-10 when it shows what the line is about); "
                 "overall_relevance 0-100. List unrelated_elements (objects, places or people the script doesn't call for) and "
                 "misleading_elements (anything implying an event, result or place that isn't real). Ignore the channel "
                 "style sentence at the end of each prompt and the 'Not in frame' list.\n\n"
@@ -307,10 +314,26 @@ def batch(cfg: Config, d: Path, ready: list[int]) -> list[int]:
     least visuals.pilot_pass_share of them passed, only a pilot batch: video #10 asked for 54 clips at once and the
     clip check rejected 51, so the whole approach is tried on a few lines before credits are spent on all of them."""
     s = settings(cfg)
-    passed, rejected = clip_record(d)
-    checked = passed + rejected
-    proven = checked >= s["flow_pilot"] and passed >= s["pilot_pass_share"] * checked
+    recent = recent_checks(d, 2 * int(s["flow_pilot"]))
+    proven = len(recent) >= s["flow_pilot"] and sum(recent) >= s["pilot_pass_share"] * len(recent)
     return ready if proven else ready[:int(s["flow_pilot"])]
+
+
+def recent_checks(d: Path, n: int) -> list[bool]:
+    """Pass or fail of the last n clip checks (_review/visual_log.jsonl). Recent, not all-time: video #10's 54 old
+    rejections would otherwise keep it on pilot batches for ever, however well its new clips do."""
+    f = d / "_review" / "visual_log.jsonl"
+    if not f.exists():
+        return []
+    checks = []
+    for line in f.read_text(encoding="utf-8").splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if row.get("kind") == "clip":
+            checks.append(not row.get("problems"))
+    return checks[-n:]
 
 
 def request_clips(cfg: Config, llm: LLM, script: Script, lines: list[int], d: Path, style: str) -> dict[int, dict]:
@@ -523,7 +546,8 @@ def _fake_cards(lines: list[int], ctx: VideoContext) -> SceneCards:
     return SceneCards(cards=[SceneCard(line=i, scene_purpose="explain", main_subject=ctx.main_subject or "the subject",
                                        action="shown in detail", visual_type="literal", metaphor_from_script="",
                                        environment="a research laboratory", required_elements=["laboratory bench"],
-                                       forbidden_elements=list(ctx.off_limits), camera="slow push-in", method="flow")
+                                       forbidden_elements=list(ctx.off_limits), camera="slow push-in", method="flow",
+                                       shows_main_subject=False)
                              for i in lines])
 
 

@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-11-14: Flow checks recalibrated after video #10's first re-plan
+
+The first re-plan under the new checks turned 34 of 35 lines into explainer cards, line 0 included.
+
+- **`min_point_visible` 7 → 4**, and the reviewer now scores 0-3 only for a line with nothing to film (pure argument,
+  a quotation, a statement about records); a filmable line with the narration carrying its point stays a Flow clip.
+- **`min_renderable` 7 → 6**: the second re-plan held 13 lines that scored 6, five of them at relevance 85-90.
+- **The planner uses `method: graphic` only** for numbers, size or count comparisons, maps, timelines or quotations.
+- **`SceneCard.shows_main_subject`** decides when the main subject's description is added. Before, a name match
+  ("Roman") put the dodecahedron's description on line 63's roof tiles and teeth.
+- **The pilot judges the last `2 × flow_pilot` clip checks**, not all of them, so a video with an old run of
+  rejects (video #10: 6 of 60) can leave the pilot once new clips pass.
+- The 34 cards from the first re-plan were set aside (`_review/graphics_before_replan_2026-11-14.json`).
+- 1 test added, 3 updated.
+
+| Default | Was | Now |
+|---|---|---|
+| `visuals.min_point_visible` | 7 | 4 |
+| `visuals.min_renderable` | 7 | 6 (13 of video #10's held lines scored 6) |
+
 ## 2026-11-14: Flow clips that fit their lines (video #10: 51 of 54 rejected)
 
 Root causes and evidence: docs/VISUALS.md, section "2026-11-14".

@@ -508,6 +508,9 @@ class SceneCard(BaseModel):
     forbidden_elements: list[str]
     camera: str                    # one slow move
     method: str                    # flow | graphic: a diagram card would explain it better than video (read by code)
+    # The video's main subject itself is in frame (so its fixed appearance goes into the prompt). Stated by the planner:
+    # matching words wrongly gave a shot of "Roman clay roof tile" the dodecahedron's description (video #10, line 63).
+    shows_main_subject: bool
 
 
 class SceneCards(BaseModel):
