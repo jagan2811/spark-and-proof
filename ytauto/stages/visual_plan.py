@@ -268,8 +268,11 @@ def plan_prompts(cfg: Config, llm: LLM, script: Script, lines: list[int], d: Pat
     {line: {"prompt", "card", "approved", "why", "attempts", "route"}}; a line still failing is not approved and says
     why. `route` is "flow" (a Flow clip), "graphic" (its point needs an explainer card, so no Flow credits are spent
     and no repairs are tried: no prompt makes a claim filmable) or "decide" (no prompt passed: yours to decide)."""
+    done = earlier_outcomes(d, script, lines)
+    todo, fb = [i for i in lines if i not in done], dict(feedback or {})
+    if not todo:
+        return done
     ctx = context(cfg, llm, script, d)
-    todo, done, fb = list(lines), {}, dict(feedback or {})
     for attempt in range(1 + int(settings(cfg)["max_prompt_repairs"])):
         if not todo:
             break
@@ -288,8 +291,9 @@ def plan_prompts(cfg: Config, llm: LLM, script: Script, lines: list[int], d: Pat
             else:
                 why = decide(cfg, script, ctx, card, prompts[i], checks.get(i))
             log(d, kind="prompt", line=i, attempt=attempt + 1, card=card.model_dump() if card else None,
-                prompt=prompts.get(i, ""), check=checks[i].model_dump() if i in checks else None, problems=why)
-            route = "flow" if not why else "graphic" if any(w.startswith(NOT_FILMABLE) for w in why) else "decide"
+                prompt=prompts.get(i, ""), check=checks[i].model_dump() if i in checks else None, problems=why,
+                narration=script.lines()[i].narration)
+            route = _route(why)
             done[i] = {"prompt": prompts.get(i, ""), "card": card, "approved": not why, "why": why,
                        "attempts": attempt + 1, "route": route}
             if route == "decide":
@@ -297,6 +301,40 @@ def plan_prompts(cfg: Config, llm: LLM, script: Script, lines: list[int], d: Pat
                 fb[i] = "; ".join(why) + (f" (it was: {prompts[i][:200]})" if prompts.get(i) else "")
         todo = failed
     return done
+
+
+def _route(why: list[str]) -> str:
+    return "flow" if not why else "graphic" if any(w.startswith(NOT_FILMABLE) for w in why) else "decide"
+
+
+def earlier_outcomes(d: Path, script: Script, lines: list[int]) -> dict[int, dict]:
+    """The last planning outcome of each line (_review/visual_log.jsonl), reused instead of planned again: a ready
+    prompt stays the same prompt, and a held line stays held for you, run after run. Re-planning every run cost Claude
+    calls and gave different prompts and different held lines each time (video #10). A line is planned again only when
+    a clip made from it was rejected after it was planned, or its narration changed."""
+    f = d / "_review" / "visual_log.jsonl"
+    if not f.exists():
+        return {}
+    last, rejected_at = {}, {}
+    for raw in f.read_text(encoding="utf-8").splitlines():
+        try:
+            row = json.loads(raw)
+        except ValueError:
+            continue
+        if row.get("kind") == "prompt" and row.get("line") in lines:
+            last[row["line"]] = row
+        elif row.get("kind") == "clip" and row.get("problems"):
+            rejected_at[row.get("line")] = row.get("at", "")
+    out, narration = {}, [l.narration for l in script.lines()]
+    for i, row in last.items():
+        if rejected_at.get(i, "") >= row.get("at", "") or not row.get("card"):
+            continue
+        if row.get("narration") not in (None, narration[i]):   # rows before 2026-11-14 don't record it
+            continue
+        why = row.get("problems") or []
+        out[i] = {"prompt": row.get("prompt", ""), "card": SceneCard(**row["card"]), "approved": not why, "why": why,
+                  "attempts": row.get("attempt", 1), "route": _route(why), "reused": True}
+    return out
 
 
 # ---------------------------------------------------------------- NEEDED.md

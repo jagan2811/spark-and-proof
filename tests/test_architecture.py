@@ -1350,3 +1350,91 @@ def test_a_filmable_line_with_a_middling_point_score_stays_a_flow_clip(env, tmp_
     plans = visual_plan.plan_prompts(cfg, VisualLLM([cards], checks=check), _ai_script(cfg), [3, 4], tmp_path, "")
     assert plans[3]["route"] == "flow" and plans[3]["approved"]
     assert plans[4]["route"] == "graphic"
+
+
+def test_the_render_review_cannot_exclude_footage_already_passed_for_its_line(env, monkeypatch, tmp_path):
+    """Video #10: the after-render review re-judged stock the shot review had passed, called one or two clips off-topic
+    (or showing people) each render, and excluded them; their lines fell back to filler and stopped for Flow clips (22, 32, 46, 77)."""
+    from tests.test_audit_2026_11_13 import _production, _stub_footage
+    cfg, db, llm = env
+    live, p = _production(cfg, db, llm, tmp_path)
+    live = dataclasses.replace(live, settings={**live.settings, "review": {**live.settings["review"], "max_rounds": 1}})
+    p.cfg = live
+    monkeypatch.setattr(pipeline, "_prepare", lambda *a: p)
+    _stub_footage(monkeypatch)
+    monkeypatch.setattr(pipeline.render, "render", lambda *a: None)
+    monkeypatch.setattr(pipeline.qa, "check", lambda *a: {"passed": True, "checks": []})
+    monkeypatch.setattr(pipeline, "_judge", lambda p_, report, issues, rendered: (
+        {"passed": True, "items": []}, {"score": 99.0, "status": "FINAL", "errors": []}, [{"id": "facts", "status": "PASS"}]))
+    monkeypatch.setattr(pipeline.virality, "ready_for_human", lambda *a: False)       # stop after the render is judged
+    monkeypatch.setattr(pipeline, "_revise_or_fail", lambda *a, **k: False)
+    shots_of = {}
+
+    def final_frames(cfg_, llm_, script, shots, d):
+        shots_of.update({s["line"]: n for n, s in enumerate(shots)})
+        return [{"shot": shots_of[1], "problem": "off_topic", "detail": "re-judged"},
+                {"shot": shots_of[2], "problem": "people", "detail": "a face"}]
+    monkeypatch.setattr(pipeline.review, "final_frames", final_frames)
+    pipeline.produce(live, db, llm, p.video)
+    excluded = json.loads((p.d / "review_exclude.json").read_text(encoding="utf-8"))
+    assert excluded == []                       # both clips passed the shot review: neither call swaps them out
+
+
+def test_a_line_keeps_the_stock_clip_already_passed_for_it(env, monkeypatch, tmp_path):
+    """The picker prefers clips the video hasn't used, so when an earlier line changed, a later line's pick shifted to
+    a new clip that had to be reviewed again. A line now keeps the clip the footage review passed for it."""
+    from ytauto.media_tools import ffmpeg
+    from ytauto.stages import assets
+    cfg, _, _ = env
+    d = tmp_path / "v"
+    (d / "_review").mkdir(parents=True)
+    ffmpeg("-f", "lavfi", "-i", "testsrc=size=320x180:rate=24:duration=4", str(tmp_path / "c.mp4"))
+
+    class Source:
+        credits, registry, rejected = set(), {}, set()
+
+        def video(self, q, seconds, variant, must="", allowed=None):
+            key = sorted(allowed)[0] if allowed else "unused-new-pick"
+            return {"path": str(tmp_path / "c.mp4"), "start": 0, "length": 4, "key": key, "crop": None}
+
+        def photo(self, *a, **k):
+            return None
+    monkeypatch.setattr(assets, "stock_source", lambda *a, **k: Source())
+    shots = lambda: [{"line": 5, "section": 0, "visual": "x", "variant": 0, "label": "", "duration": 2.0}]
+    first = shots()
+    assets.make_shots(cfg, first, d)
+    assert first[0]["source_key"] == "unused-new-pick"                  # nothing passed yet: a normal pick
+    (d / "_review" / "footage_ok.json").write_text(json.dumps(["5:approved", "6:other-line"]), encoding="utf-8")
+    again = shots()
+    assets.make_shots(cfg, again, d)
+    assert again[0]["source_key"] == "approved"
+
+
+def test_a_planned_prompt_is_reused_until_its_clip_is_rejected(env, tmp_path):
+    """Every run re-planned every line, so ready prompts changed and held lines moved (video #10). The last outcome
+    is now kept: the same prompt, no Claude calls, until a clip made from it is rejected."""
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    first = visual_plan.plan_prompts(cfg, VisualLLM([SceneCards(cards=[LAB])]), _ai_script(cfg), [3], tmp_path, "")
+    assert first[3]["approved"]
+
+    class NoCalls:
+        def parse(self, **kw):
+            pytest.fail("a planned line was planned again")
+    again = visual_plan.plan_prompts(cfg, NoCalls(), _ai_script(cfg), [3], tmp_path, "")
+    assert again[3]["prompt"] == first[3]["prompt"] and again[3]["approved"]
+    visual_plan.log(tmp_path, kind="clip", line=3, problems=["relevance 40/100"])
+    replanned = visual_plan.plan_prompts(cfg, VisualLLM([SceneCards(cards=[LAB])]), _ai_script(cfg), [3], tmp_path, "")
+    assert "reused" not in replanned[3]                                    # a rejected clip plans the line again
+
+
+def test_the_speech_check_reads_misheard_names_as_heard_but_not_missing_speech():
+    """Video #10 failed its technical gate on 22 captions and one 'missing' line that were all spoken: the recogniser
+    wrote "kor tussem" for Kortessem, "useware" for use-wear and "nowhere" for "no wear"."""
+    from ytauto.stages.evidence import _covered, _norm
+    heard = lambda want, said: _covered(_norm(want), _norm(said))
+    assert heard("No wear at all.", "nowhere at all's verdict possible") == 1.0
+    assert heard("detectorist at Kortessem", "a metal detectorist at kor tussem found") == 1.0
+    assert heard("Use-wear is the record", "useware is the record a job") == 1.0
+    assert heard("The wax is too big for the box", "tiles animal teeth pottery back to norton disney") == 0.0
+    assert heard("Exhibit two: the map", "exhibit four the timeline") < 0.75          # other words stay other words

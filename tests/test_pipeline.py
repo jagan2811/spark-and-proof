@@ -2218,7 +2218,8 @@ def test_footage_that_passed_review_stays_passed(tmp_path):
     flip = [{"shot": 0, "problem": "off_topic", "detail": "now judged off-topic"},
             {"shot": 1, "problem": "text", "detail": "burned-in text"}]
     kept = review.settle(tmp_path, shots, flip)
-    assert [i["shot"] for i in kept] == [1]                               # the flip is ignored; a concrete fault is not
+    assert [i["shot"] for i in kept] == [1]                               # the flip is ignored; a text fault is not
+    assert review.settle(tmp_path, shots, [{"shot": 0, "problem": "people", "detail": "a face, this time"}]) == []
     other_line = [{"line": 9, "source_key": "px:1"}]                      # the same clip on another line is judged afresh
     assert review.settle(tmp_path, other_line, [{"shot": 0, "problem": "off_topic", "detail": "x"}])
 

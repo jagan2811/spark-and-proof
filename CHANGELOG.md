@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-11-14: approved work stays approved (no more run-after-run churn)
+
+Video #10 took three days because each run re-decided work already settled. Four causes, all fixed:
+
+- **A line keeps the stock clip the review passed for it** (`assets._approved_footage`, from `_review/footage_ok.json`).
+  The picker prefers unused clips, so any change to an earlier line shifted later lines' picks to new clips that
+  were reviewed afresh.
+- **Every footage call on approved footage is settled**, not only off-topic (`review.settle`: people, cut-out,
+  illustration...): the review passed the same picture before. Text and label problems are still reported.
+- **The after-render review goes through `settle` too** (below).
+- **A line's last Flow-prompt outcome is reused** (`visual_plan.earlier_outcomes`): a ready prompt stays the same
+  prompt and a held line stays held, with no Claude calls, until a clip made from it is rejected or its narration
+  changes. Prompt rows in `visual_log.jsonl` now record the narration.
+- **The speech check reads a recogniser's near-misses of expected words as heard** (`evidence._as_heard`):
+  names and compounds ("kor tussem" for Kortessem, "useware" for use-wear, "nowhere" for "no wear"). Video #10
+  failed its technical gate on 22 captions and one "missing" line, all spoken correctly; now 7 of 494 (under 3%).
+  Only words of the expected text can match, so speech that isn't there still isn't heard.
+- Video #10: line 78's label changed to "Built from texts, not digs" (the review read the old one as garbled).
+- Video #10: line 32's visual note set back to the one its approved clip was found for (DB backup in `backups/`).
+- 3 tests added, 2 updated.
+
+### The render review no longer throws out footage already passed
+
+- **`review.final_frames` findings go through `review.settle`**, like the shot review's. Before, the after-render
+  review re-judged stock already passed for its line, called one or two clips off-topic on each render and added them
+  to `review_exclude.json`. Each was its line's only approved clip, so the line fell back to section filler, which
+  failed, and the run stopped for a Flow clip: video #10 lost lines 46, then 22 and 77, then 32. Concrete faults
+  (people, text, cut-outs) still exclude a clip.
+- Video #10: clip 116192 (line 32) taken off `review_exclude.json` (backup in `_review/`).
+- 1 test.
+
 ## 2026-11-14: Flow checks recalibrated after video #10's first re-plan
 
 The first re-plan under the new checks turned 34 of 35 lines into explainer cards, line 0 included.

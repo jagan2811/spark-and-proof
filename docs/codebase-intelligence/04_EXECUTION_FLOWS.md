@@ -192,7 +192,8 @@ title in `idea.chosen_title`, which `script.lock_title` re-applies after every r
    majority) → packaging redo if weak → `virality.gates`. Fail beyond `pre_render_margin` → `revise_or_fail` →
    `QA_FAILED` (nothing rendered).
 9. `publishing.mark_render("rendering")` → `render.render` (per-shot clips in parallel, concat, music ducked,
-   loudnorm) → `mark_render("done")` → `qa.check` → `review.final_frames`; more rejects → another round.
+   loudnorm) → `mark_render("done")` → `qa.check` → `review.final_frames` → `review.settle` (footage already passed for its line
+   is never excluded on a re-judgment; `make_shots` also keeps each line's approved clip); more rejects → another round.
 10. `judge(report, rendered=True)` → `virality.score` uses `evidence.collect` (frames, black/frozen scan, loudness,
     whisper transcript vs script and captions) → gates. Writes `checklist.md`, `virality.md`; stores
     `metadata.checklist`, `metadata.virality`; clears any old approval.

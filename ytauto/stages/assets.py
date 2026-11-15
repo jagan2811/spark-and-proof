@@ -899,6 +899,7 @@ def make_shots(cfg: Config, shots: list[dict], out_dir: Path, llm: LLM | None = 
     line_span: collections.Counter = collections.Counter()   # line -> seconds the line is on screen
     for s in shots:
         line_span[s.get("line")] += s["duration"]
+    pinned, pinned_used = _approved_footage(out_dir), set()
     for i, shot in enumerate(shots):
         jpg = out_dir / f"shot_{i:03d}.jpg"
         if shot.get("intro"):
@@ -934,8 +935,15 @@ def make_shots(cfg: Config, shots: list[dict], out_dir: Path, llm: LLM | None = 
         p, ok = plan.get(shot["visual"]), reviewed.get(shot["visual"])
         searches = list(dict.fromkeys([(p.query, p.must), (p.alt, p.must), *[(q, "") for q in p.extra]])) if p \
             else [(shot["visual"], "")]
-        clip = next((c for q, m in searches if (c := source.video(q, shot["duration"], shot["variant"], m, ok))), None) \
-            if source and want_video else None
+        # A line keeps the footage the review already passed for it. Without this, the picker's "prefer unused
+        # clips" rule shifted later lines' picks whenever an earlier line changed, and every new pick was reviewed.
+        mine = pinned.get(shot.get("line"), set()) - pinned_used
+        clip = next((c for q, m in searches if (c := source.video(q, shot["duration"], shot["variant"], m, mine))), None) \
+            if source and want_video and mine else None
+        if clip:
+            pinned_used.add(clip["key"])
+        clip = clip or (next((c for q, m in searches if (c := source.video(q, shot["duration"], shot["variant"], m, ok))), None)
+                        if source and want_video else None)
         img = next((im for q, m in searches if (im := source.photo(q, shot["variant"], m, ok))), None) \
             if source and not clip else None
         shot["origin"] = "own" if clip or img else "held"   # "held": no footage of its own (see review.rejections)
@@ -982,6 +990,17 @@ def make_shots(cfg: Config, shots: list[dict], out_dir: Path, llm: LLM | None = 
         prev_clip, prev = None, (frame, still)
     _save_registry(out_dir, source, shots)
     return sorted(source.credits) if source else []
+
+
+def _approved_footage(out_dir: Path) -> dict[int, set[str]]:
+    """{line: stock keys the footage review passed for that line} from _review/footage_ok.json ("line:key")."""
+    f = out_dir / "_review" / "footage_ok.json"
+    out: dict[int, set[str]] = collections.defaultdict(set)
+    for entry in (json.loads(f.read_text(encoding="utf-8")) if f.exists() else []):
+        line, _, key = str(entry).partition(":")
+        if line.isdigit() and key:
+            out[int(line)].add(key)
+    return out
 
 
 def _save_registry(out_dir: Path, source: StockSource | None, shots: list[dict]) -> None:

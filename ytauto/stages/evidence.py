@@ -357,11 +357,37 @@ def _tokens(words: list[dict]) -> list[tuple[str, float]]:
     return [(t, w["start"]) for w in words for t in _norm(w["w"])]
 
 
+def _alike(a: str, b: str) -> bool:
+    return a == b or (min(len(a), len(b)) >= 3 and difflib.SequenceMatcher(None, a, b).ratio() >= 0.72)
+
+
+def _as_heard(want: list[str], heard: list[str]) -> list[str]:
+    """The heard words, with near-misses of expected words read as those words. A recogniser spells names and
+    compounds its own way ("kor tussem" for Kortessem, "useware" for use-wear, "nowhere" for "no wear"), and video
+    #10 failed its technical gate on 22 such captions and one 'missing' line that were all spoken correctly. Only
+    words from the expected text can be matched, so speech that isn't there still isn't heard."""
+    pairs = {a + b: [a, b] for a, b in zip(want, want[1:])}
+    out, i = [], 0
+    while i < len(heard):
+        h, joined = heard[i], heard[i] + heard[i + 1] if i + 1 < len(heard) else ""
+        if h in want or h in pairs:
+            out += pairs.get(h, [h]) if h not in want else [h]
+        elif joined and (w := next((w for w in want if _alike(joined, w)), None)) and not any(_alike(h, x) for x in want):
+            out.append(w)
+            i += 1
+        elif (two := next((p for p in pairs if _alike(h, p)), None)):
+            out += pairs[two]
+        else:
+            out.append(next((w for w in want if _alike(h, w)), h))
+        i += 1
+    return out
+
+
 def _covered(want: list[str], heard: list[str]) -> float:
     """Share of the expected words that were heard, in order (extra heard words don't count against it)."""
     if not want:
         return 1.0
-    sm = difflib.SequenceMatcher(None, want, heard, autojunk=False)
+    sm = difflib.SequenceMatcher(None, want, _as_heard(want, heard), autojunk=False)
     return sum(b.size for b in sm.get_matching_blocks()) / len(want)
 
 

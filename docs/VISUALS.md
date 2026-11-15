@@ -165,3 +165,10 @@ argument in it scored under 7. Changed:
 Second re-plan (live, 34 cards set aside first): 3 ready Flow prompts (lines 62, 63, 85), 12 explainer cards
 (8, 21, 30, 42, 53, 71, 75, 80, 83, 88, 92, 99), 20 lines held for a decision. 13 of the held lines fail only or
 mainly on `renderable` 6 against 7, so `min_renderable` is now 6.
+
+### Planned once, then kept (2026-11-14)
+
+Re-planning on every run gave video #10 different ready prompts and different held lines each time. A line's last
+planning outcome (`visual_plan.earlier_outcomes`, read from `_review/visual_log.jsonl`) is now reused with no
+Claude calls: a ready prompt stays the same, and a held line stays held for you. The line is planned again only
+when a clip made from its prompt is rejected, or its narration changes.

@@ -293,7 +293,11 @@ def produce(cfg: Config, db: DB, llm: LLM, video: dict) -> bool:
         publishing.mark_render(d, "done", p.script_sha)
         report = qa.check(cfg, d, timings["duration"])
         seen = {(i["shot"], i["problem"]) for i in issues}
-        issues += [i for i in review.final_frames(cfg, llm, script, p.shots, d) if (i["shot"], i["problem"]) not in seen]
+        # The render's frames go through the same settle as the shot review: an off-topic call on footage already passed
+        # for its line is a re-judgment, not a fault. Before, it excluded that line's only approved clip on every render
+        # and the line fell back to filler that failed (video #10: lines 22, 32, 46, 77, one or two per run).
+        final = [i for i in review.final_frames(cfg, llm, script, p.shots, d) if (i["shot"], i["problem"]) not in seen]
+        issues = review.settle(d, p.shots, issues + final)
         _save_review(p, issues)
         swap = [k for k in review.rejections(p.shots, issues) if k not in rejected]
         log.append(f"Round {rnd}, render: QA {'passed' if report['passed'] else 'failed'}, "

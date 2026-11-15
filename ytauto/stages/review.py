@@ -192,10 +192,12 @@ def _footage_key(s: dict) -> str | None:
 def settle(d: Path, shots: list[dict], issues: list[dict]) -> list[dict]:
     """Footage the review has passed for a line stays passed in later runs (_review/footage_ok.json). The judge's
     off-topic call on a borderline clip can differ from run to run, so without this every re-run finds a 'new'
-    weak shot. Only off_topic is settled; concrete faults (text, people, cut-outs) are always reported."""
+    weak shot. Every footage call is settled (off-topic, people, cut-out...): the review saw the same picture when it
+    passed it, so a later call is a re-judgment, and each one used to swap an approved clip and start another loop.
+    Problems that aren't about the footage (a label, text) are always reported."""
     store = d / "_review" / "footage_ok.json"
     ok = set(json.loads(store.read_text(encoding="utf-8"))) if store.exists() else set()
-    kept = [i for i in issues if not (i["problem"] == "off_topic" and _footage_key(shots[i["shot"]]) in ok)]
+    kept = [i for i in issues if not (i["problem"] in FOOTAGE_PROBLEMS and _footage_key(shots[i["shot"]]) in ok)]
     flagged = {i["shot"] for i in kept}
     ok |= {k for n, s in enumerate(shots) if n not in flagged and (k := _footage_key(s))}
     store.parent.mkdir(parents=True, exist_ok=True)
