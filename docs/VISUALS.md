@@ -53,7 +53,7 @@ video, and "bridge" is fine when the line is about a bridge.
 **Logging.** Every scene card, prompt (refused ones included), review score, decision and clip check is appended to
 `_review/visual_log.jsonl`. Nothing in it is overwritten. Rejected clips are kept in `ai_clips/rejected/`.
 
-**Settings** (`visuals` in `settings.yaml`): `min_relevance` 85, `min_subject` 8, `min_accuracy` 8,
+**Settings** (`visuals` in `settings.yaml`): `min_relevance` 75 (85 until 2026-11-15; a reused prompt is judged against the current value), `min_subject` 8, `min_accuracy` 8,
 `max_prompt_repairs` 2, `max_clip_attempts` 3, `clip_frames` 6.
 
 ## Before and after: real output

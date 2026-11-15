@@ -97,7 +97,7 @@ virality:                  # pre-publish Virality Score (docs/VIRALITY_CHECKLIST
     unclear_origins: []            # origins a human must judge (e.g. intro if it is made in Flow)
 
 visuals:                   # AI clips: scene cards, the prompt check (Gate 1) and the clip check (Gate 2)
-  min_relevance: 85        # a prompt or clip scoring under this (0-100) is not used
+  min_relevance: 75        # a prompt or clip scoring under this (0-100) is not used (85 until 2026-11-15)
   min_subject: 8           # ... or showing the line's subject less than this (0-10)
   min_accuracy: 8          # ... or a prompt this likely to mislead (scientific accuracy 0-10)
   max_prompt_repairs: 2    # rewrites of a failing prompt before the line is left to you

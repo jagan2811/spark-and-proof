@@ -206,20 +206,9 @@ def decide(cfg: Config, script: Script, ctx: VideoContext, card: SceneCard, prom
     """Why this prompt can't go to Flow; empty means approved. Code makes the decision, from the reviewer's scores and
     from rules a reviewer can't talk its way around."""
     s, i = settings(cfg), card.line
-    out = []
     if check is None:
         return ["the relevance review returned nothing for this line"]
-    if check.overall_relevance < s["min_relevance"]:
-        out.append(f"relevance {check.overall_relevance}/100 (needs {s['min_relevance']})")
-    if check.subject_match < s["min_subject"]:
-        out.append(f"subject match {check.subject_match}/10 (needs {s['min_subject']})")
-    if check.scientific_accuracy < s["min_accuracy"]:
-        out.append(f"scientific accuracy {check.scientific_accuracy}/10 (needs {s['min_accuracy']})")
-    if check.point_visible < s["min_point_visible"]:
-        out.append(f"{NOT_FILMABLE}: nothing in this line to film ({check.point_visible}/10)")
-    if check.renderable < s["min_renderable"]:
-        out.append(f"a video model can't render this reliably ({check.renderable}/10): describe the subject plainly, "
-                   "one subject and one simple action, nothing exact to count or compare")
+    out = score_problems(s, check)
     if check.misleading_elements:
         out.append(f"misleading: {', '.join(check.misleading_elements)}")
     if check.unrelated_elements:
@@ -232,6 +221,27 @@ def decide(cfg: Config, script: Script, ctx: VideoContext, card: SceneCard, prom
             out.append("a metaphor the narration doesn't use (metaphor_from_script must quote this line)")
     if found := drift(prompt, script, i, ctx, s["drift_words"]):
         out.append(f"stock tropes nothing in the script mentions: {', '.join(found)}")
+    return out
+
+
+SCORE_PROBLEMS = ("relevance ", "subject match ", "scientific accuracy ", NOT_FILMABLE, "a video model can't render")
+
+
+def score_problems(s: dict, check: PromptCheck) -> list[str]:
+    """The problems that come from a reviewer score under a visuals.* minimum. Kept apart from decide() so a reused
+    prompt is judged again against the minimums in force now, not the ones of the run that planned it."""
+    out = []
+    if check.overall_relevance < s["min_relevance"]:
+        out.append(f"relevance {check.overall_relevance}/100 (needs {s['min_relevance']})")
+    if check.subject_match < s["min_subject"]:
+        out.append(f"subject match {check.subject_match}/10 (needs {s['min_subject']})")
+    if check.scientific_accuracy < s["min_accuracy"]:
+        out.append(f"scientific accuracy {check.scientific_accuracy}/10 (needs {s['min_accuracy']})")
+    if check.point_visible < s["min_point_visible"]:
+        out.append(f"{NOT_FILMABLE}: nothing in this line to film ({check.point_visible}/10)")
+    if check.renderable < s["min_renderable"]:
+        out.append(f"a video model can't render this reliably ({check.renderable}/10): describe the subject plainly, "
+                   "one subject and one simple action, nothing exact to count or compare")
     return out
 
 
@@ -268,7 +278,7 @@ def plan_prompts(cfg: Config, llm: LLM, script: Script, lines: list[int], d: Pat
     {line: {"prompt", "card", "approved", "why", "attempts", "route"}}; a line still failing is not approved and says
     why. `route` is "flow" (a Flow clip), "graphic" (its point needs an explainer card, so no Flow credits are spent
     and no repairs are tried: no prompt makes a claim filmable) or "decide" (no prompt passed: yours to decide)."""
-    done = earlier_outcomes(d, script, lines)
+    done = earlier_outcomes(d, script, lines, settings(cfg))
     todo, fb = [i for i in lines if i not in done], dict(feedback or {})
     if not todo:
         return done
@@ -307,11 +317,13 @@ def _route(why: list[str]) -> str:
     return "flow" if not why else "graphic" if any(w.startswith(NOT_FILMABLE) for w in why) else "decide"
 
 
-def earlier_outcomes(d: Path, script: Script, lines: list[int]) -> dict[int, dict]:
+def earlier_outcomes(d: Path, script: Script, lines: list[int], s: dict | None = None) -> dict[int, dict]:
     """The last planning outcome of each line (_review/visual_log.jsonl), reused instead of planned again: a ready
     prompt stays the same prompt, and a held line stays held for you, run after run. Re-planning every run cost Claude
     calls and gave different prompts and different held lines each time (video #10). A line is planned again only when
-    a clip made from it was rejected after it was planned, or its narration changed."""
+    a clip made from it was rejected after it was planned, or its narration changed. With the visuals settings `s`,
+    the stored review scores are judged again against today's minimums (no Claude call), so changing
+    visuals.min_relevance applies to prompts already planned."""
     f = d / "_review" / "visual_log.jsonl"
     if not f.exists():
         return {}
@@ -332,6 +344,13 @@ def earlier_outcomes(d: Path, script: Script, lines: list[int]) -> dict[int, dic
         if row.get("narration") not in (None, narration[i]):   # rows before 2026-11-14 don't record it
             continue
         why = row.get("problems") or []
+        if s and row.get("check"):
+            try:
+                scores = score_problems(s, PromptCheck(**row["check"]))
+            except (TypeError, ValueError):   # a row from an older PromptCheck shape: keep what it recorded
+                scores = None
+            if scores is not None:
+                why = [p for p in why if not p.startswith(SCORE_PROBLEMS)] + scores
         out[i] = {"prompt": row.get("prompt", ""), "card": SceneCard(**row["card"]), "approved": not why, "why": why,
                   "attempts": row.get("attempt", 1), "route": _route(why), "reused": True}
     return out

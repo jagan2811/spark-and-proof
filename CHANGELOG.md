@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-11-15: relevance bar 75; a reused prompt is judged against today's bar
+
+Video #2 held 30 lines with no usable prompt, most at relevance 74-84 against a bar of 85.
+
+- **`visuals.min_relevance` is 75** (it applies to the prompt check and to the clip check).
+- **A reused prompt is judged again against the current minimums** (`visual_plan.score_problems`, used by `decide`
+  and `earlier_outcomes`). Since prompts are planned once (2026-11-14), a reused prompt had kept the verdict of the
+  run that planned it, so changing a minimum did nothing to lines already planned. The stored review scores are
+  re-read with no Claude call; problems that aren't scores (misleading or unrelated elements, stock tropes) stay.
+- Effect on video #2: 11 of the 30 held lines now have a ready prompt; 19 stay held.
+- 1 test added.
+
+| Default | Was | Now |
+|---|---|---|
+| `visuals.min_relevance` | 85 | 75 |
+
 ## 2026-11-14: approved work stays approved (no more run-after-run churn)
 
 Video #10 took three days because each run re-decided work already settled. Four causes, all fixed:

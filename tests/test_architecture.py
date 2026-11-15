@@ -1428,6 +1428,29 @@ def test_a_planned_prompt_is_reused_until_its_clip_is_rejected(env, tmp_path):
     assert "reused" not in replanned[3]                                    # a rejected clip plans the line again
 
 
+def test_a_reused_prompt_is_judged_against_todays_minimums(env, tmp_path):
+    """Video #2: lowering visuals.min_relevance from 85 to 75 changed nothing, because a reused prompt kept the
+    verdict of the run that planned it. Its stored scores are now judged against the current minimums; problems that
+    aren't scores (misleading or unrelated elements, stock tropes) stay."""
+    from ytauto.schemas import PromptCheck
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    script = _ai_script(cfg)
+    check = PromptCheck(line=3, subject_match=8, action_match=8, context_match=8, scientific_accuracy=9,
+                        visual_clarity=8, overall_relevance=80, renderable=8, point_visible=8,
+                        unrelated_elements=[], misleading_elements=[], reason="close")
+    for line, extra in ((3, []), (4, ["unrelated: a pasted ship"])):
+        visual_plan.log(tmp_path, kind="prompt", line=line, attempt=3, card=LAB.model_dump() | {"line": line},
+                        prompt="p", check=check.model_dump() | {"line": line},
+                        problems=["relevance 80/100 (needs 85)", *extra], narration=script.lines()[line].narration)
+    s = visual_plan.settings(cfg)
+    strict = visual_plan.earlier_outcomes(tmp_path, script, [3, 4], s | {"min_relevance": 85})
+    assert not strict[3]["approved"] and strict[3]["why"] == ["relevance 80/100 (needs 85)"]
+    lower = visual_plan.earlier_outcomes(tmp_path, script, [3, 4], s | {"min_relevance": 75})
+    assert lower[3]["approved"] and lower[3]["route"] == "flow"
+    assert lower[4]["why"] == ["unrelated: a pasted ship"]                  # not a score: still blocks
+
+
 def test_the_speech_check_reads_misheard_names_as_heard_but_not_missing_speech():
     """Video #10 failed its technical gate on 22 captions and one 'missing' line that were all spoken: the recogniser
     wrote "kor tussem" for Kortessem, "useware" for use-wear and "nowhere" for "no wear"."""
