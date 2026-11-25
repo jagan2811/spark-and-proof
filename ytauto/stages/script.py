@@ -296,11 +296,20 @@ def literal_visuals(cfg: Config, llm: LLM, script: Script) -> int:
     return changed
 
 
+def _sayable(say: str) -> str:
+    """A respelling the voice reads as syllables. Kokoro spells a short run of capitals out as letters, so a stressed
+    syllable in capitals ("doh-dek-uh-HEE-drun") was said "aitch-ee-ee" (video #10) and "NAW-tih-lus" began
+    "en-ay-double-u" (video #12). Hyphenated respellings go to the voice in lower case; letters meant to be spelled
+    out stand alone ("L L M") and are kept."""
+    return re.sub(r"[^\W\d_]+(?:[-'’][^\W\d_]+)+", lambda m: m[0].lower(), say.strip())
+
+
 def spoken(text: str, pronunciations) -> str:
     """The narration as the voice should say it: each listed term replaced by its respelling (whole words, any case)."""
     for p in pronunciations or []:
         if p.term.strip() and p.say.strip():
-            text = re.sub(rf"(?<![\w-]){re.escape(p.term.strip())}(?![\w-])", p.say.strip(), text, flags=re.I)
+            say = _sayable(p.say)
+            text = re.sub(rf"(?<![\w-]){re.escape(p.term.strip())}(?![\w-])", lambda m: say, text, flags=re.I)
     return text
 
 

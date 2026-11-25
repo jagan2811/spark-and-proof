@@ -740,14 +740,26 @@ def test_hard_names_are_respelled_for_the_voice_only(env):
     cfg, _, _ = env
     p = [Pronunciation(term="Iwatani", say="ee-wah-TAH-nee"), Pronunciation(term="LLM", say="L L M")]
     assert st.spoken("Toru Iwatani built it; an LLM is different. IWATANI again.", p) == \
-        "Toru ee-wah-TAH-nee built it; an L L M is different. ee-wah-TAH-nee again."
-    assert st.spoken("LLMs and Iwatani's", p) == "LLMs and ee-wah-TAH-nee's"   # a longer word is left alone
+        "Toru ee-wah-tah-nee built it; an L L M is different. ee-wah-tah-nee again."
+    assert st.spoken("LLMs and Iwatani's", p) == "LLMs and ee-wah-tah-nee's"   # a longer word is left alone
     s = _good(cfg)
     before = st.voice_hash(s)
     s.pronunciations = p
     assert st.voice_hash(s) != before                                       # a new respelling means a new recording
     s.pronunciations = []
     assert st.voice_hash(s) == before                                       # scripts without any keep their old hash
+
+
+def test_a_respelling_never_reaches_the_voice_with_capital_syllables():
+    """Kokoro spells short runs of capitals out: "doh-dek-uh-HEE-drun" was said with the letters H, E, E (video #10)
+    and "NAW-tih-lus" began with N, A, W (video #12). Letters that stand alone are meant to be spelled."""
+    from ytauto.schemas import Pronunciation
+    say = lambda s: st.spoken("X", [Pronunciation(term="X", say=s)])
+    assert say("doh-dek-uh-HEE-drun") == "doh-dek-uh-hee-drun"
+    assert say("GHEE-doh KRAY-merss") == "ghee-doh kray-merss"
+    assert say("W S N seven") == "W S N seven" and say("N six A one") == "N six A one"
+    assert say("GPS") == "GPS"                                              # one all-capital word: an abbreviation
+    assert say(r"backslash") == r"backslash"                            # a respelling is text, not a pattern
 
 
 # ---------------------------------------------------------------- script-aware visuals (Flow prompts and clips)

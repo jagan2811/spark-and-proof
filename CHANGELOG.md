@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-11-25: respellings are spoken as syllables, not letters
+
+Kokoro reads a short run of capitals as letters, and respellings mark the stressed syllable in capitals. So
+"doh-dek-uh-HEE-drun" was said "doh-dek-uh-aitch-ee-ee-drun" (video #10, published, several names) and "NAW-tih-lus"
+began "en-ay-double-u" (video #12, found before upload).
+
+- **`script.spoken` gives the voice hyphenated respellings in lower case** (`script._sayable`). Letters that stand alone
+  ("L L M") and one-word abbreviations ("GPS") are unchanged. The stored guides, captions and `voice_hash` don't change,
+  so finished narration is not re-recorded; it needs a new recording to lose the fault.
+- The speech check's tolerance for misheard names (2026-11-14, AUD-40) can hide this kind of fault, because the
+  recogniser's spelling of a badly said name looks like a near miss. It is unchanged.
+- 1 test added, 1 updated.
+
 ## 2026-11-15: relevance bar 75; a reused prompt is judged against today's bar
 
 Video #2 held 30 lines with no usable prompt, most at relevance 74-84 against a bar of 85.
