@@ -66,6 +66,7 @@ minutes from publishing; after that, `show <id>` tells you to upload `short.mp4`
 | `studio <id> --impressions N --ctr X` | Record Studio's lifetime impressions and CTR (the API doesn't give them); see docs/ANALYTICS_FEEDBACK.md |
 | `diagnose` | Funnel diagnosis of every published video from its latest analytics |
 | `credits <id> [--line N --credits C --outcome ok\|failed\|rejected --note "..."]` | Record a Google Flow generation for a line (the credits Flow showed) and print the ledger: spent of the 800 budget, per line, wasted, and credits on lines since cut |
+| `prompts <id> --file <path>` | Check Flow prompts you wrote yourself (or in another chat) against the script before making any clip: each is scored like a planned prompt, failing ones are repaired, lines no clip can show are marked for explainer cards. Writes `media/<id>/ai_clips/CHECKED_PROMPTS.md`; your file is only read. Headings `## Line 01` count from 1, `## line_000.mp4` from 0. Uses Claude |
 | `calls [--video N]` | Claude calls from `llm_times.jsonl` by video and stage: count, minutes, cost, errors |
 | `report` | Performance digest and rubric calibration |
 | `auth-youtube` | Sign in to YouTube (opens a browser; needed again when the token is revoked) |
@@ -83,7 +84,7 @@ The file is checked at startup; a wrong type or a value outside its range stops 
 | `max_attempts` | 3 | Rewrite rounds in one run |
 | `max_total_rewrites` | 6 | Rewrites per video across all runs |
 | `improve_below` | 7 | Only criteria under this get a fix. A 7 or an 8 is accepted |
-| `min_gain` | 2 | Points a rewrite must gain to be kept (unless it fixes a blocking problem) |
+| `min_gain` | 2 | Points a rewrite must gain to be kept (unless it fixes a blocking problem without scoring lower) |
 | `patience` | 1 | Rejected rewrites in a row before the loop stops |
 | `regression` | 2 | A criterion falling this far is reported as a regression |
 | `polish_rounds` | 0 | Keep 0: a script that passes is not rewritten |
@@ -106,6 +107,8 @@ The file is checked at startup; a wrong type or a value outside its range stops 
 | `render.max_shot_seconds` | 5.0 | A cut at least this often |
 | `llm.cli_timeout_minutes` | 15 | A Claude Code call still running after this is an error |
 | `visuals.min_renderable`, `min_point_visible` | 6, 4 | Gate 1: a prompt a video model can't render goes back for repair; a line with nothing to film becomes an explainer card |
+| `visuals.min_clip_relevance` | 70 | The clip check's pass mark for a finished Flow clip (the prompt check uses `min_relevance`, 75) |
+| `visuals.render_risks` | 6 sentences | What Flow got wrong before; the planner avoids them and the prompt check scores a prompt asking for one as hard to render. Edit freely |
 | `visuals.flow_pilot`, `pilot_pass_share` | 5, 0.5 | Flow clips listed at once until, of the last 2 × this many checks, at least this many were made and this share passed |
 | `pipeline.max_stage_failures` | 3 | Failures in a row before a stage is paused |
 

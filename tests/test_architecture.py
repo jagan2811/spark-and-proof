@@ -1473,3 +1473,194 @@ def test_the_speech_check_reads_misheard_names_as_heard_but_not_missing_speech()
     assert heard("Use-wear is the record", "useware is the record a job") == 1.0
     assert heard("The wax is too big for the box", "tiles animal teeth pottery back to norton disney") == 0.0
     assert heard("Exhibit two: the map", "exhibit four the timeline") < 0.75          # other words stay other words
+
+
+# ---------------------------------------------------------------- 2026-11-27: scores never fall without a reason
+
+def test_an_unchanged_script_keeps_its_score_when_judged_again(env, monkeypatch):
+    """Video #10's first draft scored 73.2, then 70.0 when the same text was judged again in the next run, and the
+    lower number replaced the stored score. An unchanged script now keeps its judgement, with no Claude call."""
+    cfg, db, _ = env
+    v, _ = _loop(cfg, db, monkeypatch, [_card(cfg, 6)], max_attempts=0)
+    assert v["script_score"] == 60
+    harsher = StubLLM({"ScoreCard": _card(cfg, 4)})                       # the same judge, in a worse mood
+    scorer.write_and_improve(cfg, db, harsher, db.get(v["id"]), start=_good(cfg), attempts=0)
+    v = db.get(v["id"])
+    assert v["script_score"] == 60 and "ScoreCard" not in harsher.calls   # not judged again, not lowered
+    last = db.script_versions(v["id"])[-1]["score_card"]
+    assert last["label"] == "current draft" and last["judged_before"] and last["judge_key"] == scorer.judge_key(cfg)
+    changed = _good(cfg)
+    changed.sections[1].lines[0].narration += " A real edit."
+    fresh = StubLLM({"ScoreCard": _card(cfg, 4)})
+    scorer.write_and_improve(cfg, db, fresh, db.get(v["id"]), start=changed, attempts=0)
+    assert db.get(v["id"])["script_score"] == 40 and "ScoreCard" in fresh.calls   # an edited script is judged afresh
+
+
+def test_a_new_rubric_means_a_new_judgement(env, monkeypatch):
+    cfg, db, _ = env
+    v, _ = _loop(cfg, db, monkeypatch, [_card(cfg, 6)], max_attempts=0)
+    key = scorer.judge_key(cfg)
+    assert scorer.earlier_judgement(cfg, db, v["id"], _good(cfg)) is not None
+    cfg.rubric["criteria"]["hook"] = dict(cfg.rubric["criteria"]["hook"], guide="a different guide")
+    assert scorer.judge_key(cfg) != key
+    assert scorer.earlier_judgement(cfg, db, v["id"], _good(cfg)) is None   # judged under another rubric: not reused
+
+
+def test_a_rewrite_never_replaces_a_higher_scoring_version(env):
+    """Until 2026-11-27 a rewrite that fixed a blocking problem was kept up to 2 points lower, so the kept score could
+    fall from one round to the next. Now the kept version's score can only stay or rise."""
+    cfg, _, _ = env
+    old = _assess(cfg, StubLLM({"ScoreCard": _card(cfg, 7)})) | {"blocking": ["a factual problem"]}
+    lower = _assess(cfg, StubLLM({"ScoreCard": _card(cfg, 7, originality=6)}))
+    assert lower["score"] < old["score"] and not lower["blocking"]
+    keep, why = scorer.compare(cfg, lower, old)
+    assert not keep and "scores lower" in why and "higher-scoring version is kept" in why
+    same = _assess(cfg, StubLLM({"ScoreCard": _card(cfg, 7)}))
+    keep, why = scorer.compare(cfg, same, old)
+    assert keep and "fixes 1 blocking problem" in why                         # same score, one problem fewer: kept
+
+
+def test_the_kept_score_never_falls_during_the_loop(env, monkeypatch):
+    cfg, db, _ = env
+    noisy = [_card(cfg, 6), _card(cfg, 6, originality=8), _card(cfg, 6, originality=5), _card(cfg, 6, originality=9),
+             _card(cfg, 6, originality=7)]
+    v, _ = _loop(cfg, db, monkeypatch, noisy, max_attempts=4, patience=4, min_gain=0)
+    kept = [r["score"] for r in db.script_versions(v["id"]) if r["score_card"]["kept"]]
+    assert len(kept) >= 2 and kept == sorted(kept) and v["script_score"] == max(kept)
+
+
+def test_a_post_render_revision_that_scores_lower_is_not_kept(env, monkeypatch, tmp_path):
+    """The virality revision replaced the script when it fell by less than scoring.regression (2 points)."""
+    import types
+    from ytauto.stages import virality
+    cfg, db, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    vid = _video(cfg, db)
+    db.update(vid, script=_good(cfg).model_dump(), script_score=70.0)
+    db.set_status(vid, Status.SCRIPT_APPROVED, "test")
+    revised = _good(cfg)
+    revised.sections[1].lines[0].narration += " Revised."
+    monkeypatch.setattr(virality, "revision_fixes", lambda vir: ["sharpen the hook"])
+    monkeypatch.setattr(st, "improve", lambda *a, **k: revised)
+    judged = scorer.consolidate(cfg, [_card(cfg, 7)])
+    monkeypatch.setattr(scorer, "evaluate", lambda *a, **k: (69.0, judged, []))
+    monkeypatch.setattr(pipeline, "produce", lambda *a, **k: pytest.fail("a lower-scoring revision was produced"))
+    p = types.SimpleNamespace(cfg=live, db=db, llm=None, script=_good(cfg), video=db.get(vid), d=tmp_path,
+                              v={"min_score": 80, "auto_revise_rounds": 1})
+    (tmp_path / "_review").mkdir()
+    ok = pipeline._revise_or_fail(p, {"checks": []}, {"passed": True, "items": []},
+                                  {"score": 50, "status": "OK", "errors": []}, [], rendered=True)
+    v = db.get(vid)
+    assert ok is False and v["script_score"] == 70.0 and "Revised." not in json.dumps(v["script"])
+    last = db.script_versions(vid)[-1]["score_card"]
+    assert last["label"] == "virality revision" and not last["kept"] and "quality fell 70.0 -> 69.0" in last["why"]
+
+
+# ---------------------------------------------------------------- 2026-11-27: prompts that match their lines
+
+CREATOR_FILE = """# My Flow prompts
+
+## The Spark
+
+### Line 04 (00:24 - 00:32)
+*Narration:* Researchers compared training runs.
+
+```text
+Researchers in an AI lab compare training curves on monitors beside GPU servers, slow push-in.
+```
+
+### Line 05 (00:32 - 00:40)
+*Narration:* x
+
+**Explainer card, not a Flow clip:** two bars.
+
+## line_002.mp4
+
+Narration: from NEEDED.md, counted from 0
+
+A climber on the summit of Mount Everest at sunrise, celebrating.
+
+### Line 99
+```text
+A lab.
+```
+"""
+
+
+def test_hand_written_prompt_files_are_read_line_by_line():
+    from ytauto.stages import visual_plan
+    got = visual_plan.read_prompt_file(CREATOR_FILE)
+    assert got == {3: "Researchers in an AI lab compare training curves on monitors beside GPU servers, slow push-in.",
+                   2: "A climber on the summit of Mount Everest at sunrise, celebrating.",
+                   98: "A lab."}                                             # the explainer-card note is not a prompt
+
+
+def test_hand_written_prompts_are_checked_and_repaired_before_any_clip_is_made(env, tmp_path):
+    """Video #12's hand-written prompts never went through the prompt check; 37 of its 72 clips were rejected."""
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    script = _ai_script(cfg)
+    prompts = visual_plan.read_prompt_file(CREATOR_FILE)
+    (tmp_path / "_review").mkdir()
+    (tmp_path / "_review" / "scene_cards.json").write_text(json.dumps({"line_003": EVEREST.model_dump()}), encoding="utf-8")
+
+    def check(i, asked):   # the reviewer scores the Everest prompt low; the code would refuse it anyway (drift)
+        block = re.search(rf"^Line {i} \[.*?(?=^Line \d+ \[|\Z)", asked, re.M | re.S)[0]
+        low = "Everest" in block
+        return PromptCheck(line=i, subject_match=2 if low else 9, action_match=9, context_match=9, scientific_accuracy=9,
+                           visual_clarity=9, overall_relevance=30 if low else 92, renderable=9, point_visible=9,
+                           unrelated_elements=[], misleading_elements=[], reason="r")
+    repaired = _card_for(2, "Researchers in an AI lab", "read a printed research paper at a desk", env="an AI lab")
+    llm = VisualLLM([SceneCards(cards=[repaired])], checks=check)
+    out = visual_plan.check_prompts(cfg, llm, script, tmp_path, prompts, "Style.")
+    assert out[3]["status"] == "pass" and out[3]["prompt"] == prompts[3]
+    assert out[2]["status"] == "repaired" and "Everest" not in out[2]["prompt"]
+    assert "relevance 30/100" in " ".join(out[2]["why"]) and out[98]["status"] == "unknown line"
+    repair = [p for n, p in llm.prompts if n == "SceneCards"][0]
+    assert "Mount Everest" in repair and "relevance 30/100" in repair          # the repair is told what failed
+    stored = json.loads((tmp_path / "ai_clips" / "prompts.json").read_text(encoding="utf-8"))
+    assert stored["line_003"] == prompts[3] and stored["line_002"] == out[2]["prompt"]
+    cards = json.loads((tmp_path / "_review" / "scene_cards.json").read_text(encoding="utf-8"))
+    assert "line_003" not in cards and cards["line_002"]["main_subject"] == "Researchers in an AI lab"   # no stale card
+    report = visual_plan.checked_report(script, out, "mine.md")
+    assert "## Line 04 (line_003.mp4): READY (your prompt passed)" in report
+    assert "## Line 03 (line_002.mp4): READY (repaired" in report and "Your prompt was: A climber" in report
+
+
+def test_known_flow_failures_reach_the_planner_and_the_prompt_check(env, tmp_path):
+    from ytauto.config import _load_yaml
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    cfg.settings["visuals"]["render_risks"] = ["Readable text on maps and dials comes out garbled."]
+    llm = VisualLLM([SceneCards(cards=[LAB])])
+    visual_plan.plan_prompts(cfg, llm, _ai_script(cfg), [3], tmp_path, "")
+    for name in ("SceneCards", "PromptChecks"):
+        asked = next(p for n, p in llm.prompts if n == name)
+        assert "Known failures of this video model" in asked and "maps and dials comes out garbled" in asked
+    shipped = _load_yaml("settings.yaml")
+    assert len(shipped["visuals"]["render_risks"]) >= 5
+    assert settings_problems({**shipped, "visuals": {"render_risks": ["", 3]}})   # a bad list stops the program
+
+
+def test_a_finished_clip_has_its_own_pass_mark(env, tmp_path):
+    """Video #12: 10 clips at relevance 70-74 with nothing else wrong were rejected (prompt bar 75) and kept by hand."""
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    s = visual_plan.settings(cfg)
+    assert s["min_clip_relevance"] == 70 < s["min_relevance"]
+    d = _clip_dir(cfg, tmp_path)
+    assert visual_plan.check_new_clips(live, VisualLLM([SceneCards(cards=[LAB])], clip=_clip(72)), _ai_script(cfg), d) == {}
+    d2 = _clip_dir(cfg, tmp_path / "second")
+    bad = visual_plan.check_new_clips(live, VisualLLM([SceneCards(cards=[LAB])], clip=_clip(65)), _ai_script(cfg), d2)
+    assert "relevance 65/100" in bad[3]
+
+
+def test_a_trope_named_only_to_forbid_it_is_not_drift(env):
+    """Every hand-written prompt of video #12 ended "no holograms or on-screen interfaces" and was flagged for "hologram"."""
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    script, words = _ai_script(cfg), visual_plan.settings(cfg)["drift_words"]
+    style = "Documentary look. No text, no logos, no faces, no holograms or on-screen interfaces."
+    assert visual_plan.drift(f"Researchers at GPU servers. {style}", script, 3, AI_CTX, words) == []
+    assert visual_plan.drift("A hologram floats over the desk. Without any sunrise.", script, 3, AI_CTX, words) == ["hologram"]

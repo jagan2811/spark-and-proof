@@ -152,7 +152,7 @@ sequenceDiagram
         S->>S: revision_plan (blocking first), saved as _review/revision_plan_n.json
         S->>W: revise_sections(fixes)
         W->>L: parse(SectionRewrites)
-        S->>S: assess(candidate), then compare(new, best)
+        S->>S: assess(candidate) (earlier judgement reused for an identical script), then compare(new, best): never a lower score
         S->>DB: add_script_version("rewrite n", kept, why)
     end
     S->>DB: update(script, score, score_card+loop)
@@ -186,7 +186,8 @@ title in `idea.chosen_title`, which `script.lock_title` re-applies after every r
    `review.settle` → swap rejected stock (`review_exclude.json`) and loop.
 7. Lines still without relevant footage → `visual_plan.request_clips` (scene cards; diagram lines and lines whose point
    no clip shows → explainer cards via `graphics.add`; **Gate 1** relevance and renderability review, up to 2
-   repairs) → `ai_clips/NEEDED.md` + `prompts.json` → **`CLIPS_NEEDED`**, return.
+   repairs; planner and reviewer both see `visuals.render_risks`) → `ai_clips/NEEDED.md` + `prompts.json` →
+   **`CLIPS_NEEDED`**, return. Gate 2 (`check_new_clips`) passes a finished clip at `visuals.min_clip_relevance`.
 8. First time only: `judge(planned)` before rendering: `package()` (title plan, hashtags, metadata, thumbnail plan,
    thumbnails, A/B pairs, `review.thumbnails`, up to 3 rounds) → `review.checklist` → `virality.score` (3 judges,
    majority) → packaging redo if weak → `virality.gates`. Fail beyond `pre_render_margin` → `revise_or_fail` →
@@ -311,4 +312,5 @@ rubric correlation).
 | `research <id>` | `research.ensure(force=True)` | research files, note |
 | `retry <id>` | QA_FAILED → SCRIPT_APPROVED, else a note (ends a failure streak) | events |
 | `credits <id> [--line --credits --outcome --note]` | `flow_credits.record/report` | `_review/flow_credits.json` |
+| `prompts <id> --file F` | `visual_plan.read_prompt_file` → `check_prompts` (Gate 1 review, repairs via `plan_prompts(reuse=False)`) → `checked_report` | `ai_clips/CHECKED_PROMPTS.md` (older one to `_review/`), `ai_clips/prompts.json`, `_review/scene_cards.json`, `_review/visual_log.jsonl` (`prompt_file` rows), note |
 | `auth-youtube` | `youtube_auth.credentials(interactive=True)` | `config/token.json` |

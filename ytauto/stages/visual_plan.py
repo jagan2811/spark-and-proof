@@ -41,6 +41,12 @@ DEFAULTS = {"min_relevance": 85, "min_subject": 8, "min_accuracy": 8, "max_promp
             "min_renderable": 6, "min_point_visible": 4,
             # Clips listed in NEEDED.md at once until enough of them pass the clip check (see request_clips).
             "flow_pilot": 5, "pilot_pass_share": 0.5,
+            # Gate 2's own pass mark for a finished clip, under the prompt's: on video #12 the clip check rejected 10
+            # clips at relevance 70-74 with nothing else wrong, and all were kept by hand afterwards (wasted credits).
+            "min_clip_relevance": 70,
+            # What the video model got wrong before (Gate 2 findings). The planner avoids them and Gate 1 scores a
+            # prompt that asks for one as hard to render. config/settings.yaml holds the channel's list.
+            "render_risks": [],
             # Stock-footage tropes. In a prompt, any of these that neither the narration, its neighbours nor the video's
             # own context mentions is an unrelated element, whatever a reviewer says.
             "drift_words": ["mountain", "summit", "everest", "himalaya", "climber", "climbing", "peak", "cliff",
@@ -113,6 +119,13 @@ def about_main_subject(card: SceneCard, ctx: VideoContext) -> bool:
     return bool(card.shows_main_subject) and bool(ctx.appearance.strip())
 
 
+def _risks(cfg: Config) -> str:
+    """The channel's visuals.render_risks as a block for the planner and the reviewer ("" when there are none)."""
+    risks = [str(r).strip() for r in settings(cfg).get("render_risks") or [] if str(r).strip()]
+    return ("Known failures of this video model (from clips the clip check rejected):\n"
+            + "\n".join(f"- {r}" for r in risks) + "\n\n") if risks else ""
+
+
 def neighbours(script: Script, i: int) -> dict:
     lines = script.lines()
     section = next(s.heading for s in script.sections if lines[i] in s.lines)
@@ -172,8 +185,9 @@ def cards(cfg: Config, llm: LLM, script: Script, ctx: VideoContext, lines: list[
                 "no exact counts, sizes or comparisons the clip must get right, no absences to show, no maps with "
                 "precise markers. If the subject is the video's main subject and the context gives its appearance, "
                 "describe it that way, never by its name alone.\n"
-                "No text, numbers, logos or real people's faces in frame; don't invent facts the script doesn't state.\n\n"
-                f"{_ctx_text(ctx)}\n\n" + "\n\n".join(blocks)),
+                "No text, numbers, logos or real people's faces in frame; don't invent facts the script doesn't state.\n"
+                "Plan around the known failures listed below: choose a simpler subject, or forbid the failure in the scene.\n\n"
+                f"{_risks(cfg)}{_ctx_text(ctx)}\n\n" + "\n\n".join(blocks)),
         schema=SceneCards, effort=cfg.settings["llm"]["writer_effort"], fake=lambda: _fake_cards(lines, ctx))
     return {c.line: c.model_copy(update={"method": method_of(c)}) for c in result.cards if c.line in lines}
 
@@ -199,6 +213,10 @@ def drift(prompt: str, script: Script, i: int, ctx: VideoContext | None, words: 
              *ctx.locations] if ctx else [script.title]
     grounded = " ".join([n["before"], n["now"], n["after"], *extra]).lower()
     body = prompt.lower().split(" not in frame:")[0]   # the forbidden list names tropes on purpose
+    # So does a negation: "no holograms or on-screen interfaces" asks for none (every hand-written prompt of video #12
+    # ended with it and was flagged for "hologram"). A phrase from no/not/without/never to the next comma or stop is
+    # dropped before matching.
+    body = re.sub(r"\b(?:no|not|without|never)\b[^.,;:!?]*", " ", body)
     return [w for w in words if mentions(w, body) and not mentions(w, grounded)]
 
 
@@ -208,17 +226,25 @@ def decide(cfg: Config, script: Script, ctx: VideoContext, card: SceneCard, prom
     s, i = settings(cfg), card.line
     if check is None:
         return ["the relevance review returned nothing for this line"]
-    out = score_problems(s, check)
-    if check.misleading_elements:
-        out.append(f"misleading: {', '.join(check.misleading_elements)}")
-    if check.unrelated_elements:
-        out.append(f"unrelated: {', '.join(check.unrelated_elements)}")
+    out = prompt_problems(cfg, script, ctx, i, prompt, check)
     if card.visual_type not in TYPES:
         out.append(f"unknown visual type {card.visual_type!r}")
     if card.visual_type == "metaphorical":
         quote = re.sub(r"\W+", " ", card.metaphor_from_script.lower()).strip()
         if len(quote.split()) < 2 or quote not in re.sub(r"\W+", " ", script.lines()[i].narration.lower()):
             out.append("a metaphor the narration doesn't use (metaphor_from_script must quote this line)")
+    return out
+
+
+def prompt_problems(cfg: Config, script: Script, ctx: VideoContext | None, i: int, prompt: str, check: PromptCheck) -> list[str]:
+    """The Gate 1 rules for any prompt, however it was written: the reviewer's scores against the visuals minimums,
+    what it found misleading or unrelated, and stock tropes nothing in the script mentions."""
+    s = settings(cfg)
+    out = score_problems(s, check)
+    if check.misleading_elements:
+        out.append(f"misleading: {', '.join(check.misleading_elements)}")
+    if check.unrelated_elements:
+        out.append(f"unrelated: {', '.join(check.unrelated_elements)}")
     if found := drift(prompt, script, i, ctx, s["drift_words"]):
         out.append(f"stock tropes nothing in the script mentions: {', '.join(found)}")
     return out
@@ -266,19 +292,21 @@ def review(cfg: Config, llm: LLM, script: Script, ctx: VideoContext, prompts: di
                 "4-6 when the shot is loosely tied to the line, 7-10 when it shows what the line is about); "
                 "overall_relevance 0-100. List unrelated_elements (objects, places or people the script doesn't call for) and "
                 "misleading_elements (anything implying an event, result or place that isn't real). Ignore the channel "
-                "style sentence at the end of each prompt and the 'Not in frame' list.\n\n"
-                f"{_ctx_text(ctx)}\n\n" + "\n\n".join(blocks)),
+                "style sentence at the end of each prompt and the 'Not in frame' list. Score renderable 5 or lower for a "
+                "prompt that asks for any of the known failures listed below.\n\n"
+                f"{_risks(cfg)}{_ctx_text(ctx)}\n\n" + "\n\n".join(blocks)),
         schema=PromptChecks, effort=cfg.settings["llm"]["judge_effort"], fake=lambda: _fake_checks(prompts))
     return {c.line: c for c in result.checks if c.line in prompts}
 
 
 def plan_prompts(cfg: Config, llm: LLM, script: Script, lines: list[int], d: Path, style: str,
-                 feedback: dict[int, str] | None = None) -> dict[int, dict]:
+                 feedback: dict[int, str] | None = None, reuse: bool = True) -> dict[int, dict]:
     """Scene card, prompt and Gate 1 for each line, repaired up to visuals.max_prompt_repairs times. Returns
     {line: {"prompt", "card", "approved", "why", "attempts", "route"}}; a line still failing is not approved and says
     why. `route` is "flow" (a Flow clip), "graphic" (its point needs an explainer card, so no Flow credits are spent
-    and no repairs are tried: no prompt makes a claim filmable) or "decide" (no prompt passed: yours to decide)."""
-    done = earlier_outcomes(d, script, lines, settings(cfg))
+    and no repairs are tried: no prompt makes a claim filmable) or "decide" (no prompt passed: yours to decide).
+    `reuse=False` plans every line afresh instead of reusing its last outcome (a hand-written prompt being repaired)."""
+    done = earlier_outcomes(d, script, lines, settings(cfg)) if reuse else {}
     todo, fb = [i for i in lines if i not in done], dict(feedback or {})
     if not todo:
         return done
@@ -354,6 +382,136 @@ def earlier_outcomes(d: Path, script: Script, lines: list[int], s: dict | None =
         out[i] = {"prompt": row.get("prompt", ""), "card": SceneCard(**row["card"]), "approved": not why, "why": why,
                   "attempts": row.get("attempt", 1), "route": _route(why), "reused": True}
     return out
+
+
+# ---------------------------------------------------------------- prompts written outside the planner
+
+# "### Line 01 (00:00 - 00:08)" and "## Line 21.mp4" count from 1 (the creator's files); "## line_000.mp4" (NEEDED.md)
+# counts from 0, like the clip files.
+_HEADING = re.compile(r"^#{1,6}[ \t]*(?:line_(\d{3})\.mp4|line[ \t]+(\d{1,3}))\b", re.I)
+
+
+def read_prompt_file(text: str) -> dict[int, str]:
+    """{line, counted from 0: prompt} from a prompt file written by hand or in another chat. Each line's heading is
+    followed by its prompt: the first ```text block under it, or else the first paragraph that isn't a note (one that
+    starts with markup, such as *Narration:* or **Explainer card:**, or with "Narration:" or "Shows:"). Headings that
+    name no line (sections, titles) end the previous line's part."""
+    out: dict[int, str] = {}
+    parts, at = [], None
+    for raw in text.splitlines():
+        if raw.lstrip().startswith("#"):
+            if at is not None:
+                parts.append((at, "\n".join(body)))
+            m = _HEADING.match(raw.strip())
+            at = (int(m[1]) if m[1] else int(m[2]) - 1) if m else None
+            body = []
+        elif at is not None:
+            body.append(raw)
+    if at is not None:
+        parts.append((at, "\n".join(body)))
+    for i, body in parts:
+        fence = re.search(r"```[a-z]*\n(.*?)```", body, re.S)
+        if fence:
+            prompt = fence[1]
+        else:
+            paragraphs = [p.strip() for p in re.split(r"\n\s*\n", body) if p.strip()]
+            # Notes are not prompts: *Narration:*, **Explainer card, not a Flow clip:**, quotes, list items, "Shows: ..."
+            prompt = next((p for p in paragraphs if not re.match(r"^([*_>-]|(narration|shows|note|visual|why)\b)", p, re.I)), "")
+        prompt = " ".join(prompt.split())
+        if prompt and i >= 0:
+            out[i] = prompt
+    return out
+
+
+def check_prompts(cfg: Config, llm: LLM, script: Script, d: Path, prompts: dict[int, str], style: str) -> dict[int, dict]:
+    """Gate 1 for prompts that didn't come from the planner (written by hand, in another chat, or edited), before any
+    Flow credit is spent on them. Every prompt is scored against its line and its neighbours by the same reviewer and
+    rules as a planned prompt (prompt_problems). A prompt that fails is repaired from a scene card that is told why it
+    failed, up to visuals.max_prompt_repairs times; a line whose point no clip can show is marked for an explainer
+    card. Video #12's 66 hand-written prompts never went through Gate 1, and the clip check rejected 37 of 72 clips.
+
+    Returns {line: {"status": pass | repaired | card | held | unknown line, "prompt", "original", "why"}}. Passed and
+    repaired prompts are recorded in ai_clips/prompts.json (and repaired ones' scene cards), which the clip check reads."""
+    n_lines = len(script.lines())
+    out = {i: {"status": "unknown line", "prompt": p, "original": p,
+               "why": [f"the script has lines 1-{n_lines}; this file names line {i + 1}"]}
+           for i, p in prompts.items() if not 0 <= i < n_lines}
+    todo = {i: p for i, p in prompts.items() if 0 <= i < n_lines}
+    if not todo:
+        return out
+    ctx = context(cfg, llm, script, d)
+    checks = review(cfg, llm, script, ctx, todo)
+    repair: dict[int, str] = {}
+    for i, p in sorted(todo.items()):
+        check = checks.get(i)
+        why = prompt_problems(cfg, script, ctx, i, p, check) if check else ["the relevance review returned nothing for this line"]
+        log(d, kind="prompt_file", line=i, prompt=p, check=check.model_dump() if check else None, problems=why,
+            narration=script.lines()[i].narration)
+        route = _route(why)
+        out[i] = {"status": "pass" if route == "flow" else "card" if route == "graphic" else "held",
+                  "prompt": p, "original": p, "why": why}
+        if route == "decide":
+            repair[i] = "; ".join(why) + f" (the prompt was: {p[:300]})"
+    if repair:
+        plans = plan_prompts(cfg, llm, script, sorted(repair), d, style, repair, reuse=False)
+        for i, plan in plans.items():
+            if plan["approved"]:
+                out[i].update(status="repaired", prompt=plan["prompt"], card=plan["card"])
+            elif plan.get("route") == "graphic":
+                out[i].update(status="card", why=out[i]["why"] + plan["why"])
+            else:
+                out[i].update(why=out[i]["why"] + [f"repairs: {'; '.join(plan['why'])}"])
+    _register(d, out)
+    return out
+
+
+def _register(d: Path, results: dict[int, dict]) -> None:
+    """Records passed and repaired prompts where the clip check looks for them. A passed hand-written prompt replaces
+    an older planned scene card for its line, so its clip is checked against the prompt it was made from."""
+    ok = {i: r for i, r in results.items() if r["status"] in ("pass", "repaired")}
+    if not ok:
+        return
+    (d / "ai_clips").mkdir(parents=True, exist_ok=True)
+    store, cards_file = d / "ai_clips" / "prompts.json", d / "_review" / "scene_cards.json"
+    known = json.loads(store.read_text(encoding="utf-8")) if store.exists() else {}
+    cards_saved = json.loads(cards_file.read_text(encoding="utf-8")) if cards_file.exists() else {}
+    for i, r in ok.items():
+        key = f"line_{i:03d}"
+        known[key] = r["prompt"]
+        if r.get("card") is not None:
+            cards_saved[key] = r["card"].model_dump()
+        elif key in cards_saved:
+            log(d, kind="scene_card_replaced", line=i, card=cards_saved.pop(key), by="hand-written prompt")
+    store.write_text(json.dumps(known, indent=1, ensure_ascii=False), encoding="utf-8")
+    cards_file.parent.mkdir(parents=True, exist_ok=True)
+    cards_file.write_text(json.dumps(cards_saved, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def checked_report(script: Script, results: dict[int, dict], source: str) -> str:
+    """CHECKED_PROMPTS.md: every prompt's verdict, in line order, with the prompt to use in Flow (lines counted from
+    1, as in the creator's files, with the clip file name)."""
+    lines, counts = script.lines(), {}
+    for r in results.values():
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    order = ("pass", "repaired", "card", "held", "unknown line")
+    doc = [f"# Checked prompts\n", f"Checked against the script: {source}. "
+           + ", ".join(f"{counts[k]} {k}" for k in order if counts.get(k)) + ".\n",
+           "Make in Flow only the lines marked READY. Each clip is still checked after you save it.\n"]
+    label = {"pass": "READY (your prompt passed)", "repaired": "READY (repaired: your prompt failed the check)",
+             "card": "EXPLAINER CARD (don't make in Flow)", "held": "HELD (no prompt passed: don't make in Flow as it is)",
+             "unknown line": "NOT IN THE SCRIPT"}
+    for i in sorted(results):
+        r = results[i]
+        doc.append(f"## Line {i + 1:02d} (line_{i:03d}.mp4): {label[r['status']]}\n")
+        if 0 <= i < len(lines):
+            doc.append(f"Narration: {lines[i].narration}\n")
+        if r["status"] in ("pass", "repaired"):
+            doc.append(f"```text\n{r['prompt']}\n```\n")
+        if r["status"] != "pass":
+            doc.append("Why: " + "; ".join(r["why"])[:900] + "\n")
+            if r["status"] in ("repaired", "held"):
+                doc.append(f"Your prompt was: {r['original']}\n")
+    return "\n".join(doc)
 
 
 # ---------------------------------------------------------------- NEEDED.md
@@ -517,7 +675,7 @@ def check_clip(cfg: Config, llm: LLM, script: Script, i: int, clip: Path, card: 
                 f"Line {i} [{n['section']}]: {n['now']}\n(before: {n['before']} | after: {n['after']})\n{want}"),
         schema=ClipCheck, effort=cfg.settings["llm"]["judge_effort"], images=[sheet], fake=lambda: _fake_clip())
     out = []
-    if result.overall_relevance < s["min_relevance"]:
+    if result.overall_relevance < s["min_clip_relevance"]:
         out.append(f"relevance {result.overall_relevance}/100")
     if result.subject_visible < s["min_subject"]:
         out.append(f"subject visible {result.subject_visible}/10")

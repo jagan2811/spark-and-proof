@@ -112,6 +112,38 @@ def _effort(cfg: Config) -> str:
     return (cfg.settings.get("llm") or {}).get("judge_effort", "medium")
 
 
+JUDGE_VERSION = 1   # raise when judge_once's instructions change, so earlier judgements are no longer reused
+
+
+def judge_key(cfg: Config) -> str:
+    """Everything a judgement depends on apart from the script: the rubric, the style guide, the channel text the judge
+    reads, the model, effort and number of runs. Two judgements with the same key and the same script are comparable."""
+    llm = cfg.settings.get("llm") or {}
+    parts = [JUDGE_VERSION, llm_criteria(cfg), niche.style_guide(), cfg.niche.get("channel_name"),
+             niche.positioning_text(cfg.niche), niche.audience_text(cfg.niche), llm.get("provider"), llm.get("model"),
+             _effort(cfg), scoring(cfg)["judge_runs"], scoring(cfg)["tiebreak"], scoring(cfg)["disagreement"]]
+    return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def earlier_judgement(cfg: Config, db: DB, video_id: int, script: Script) -> Judgement | None:
+    """The judgement this exact script already received for this video under the same judge (judge_key), or None.
+    Judges are noisy: video #10's first draft scored 73.2, then 70.0 when the same text was judged again in the next
+    run, and the lower number replaced the stored score although nothing had changed. Reusing the judgement means an
+    unchanged script keeps its score, and costs no Claude call."""
+    key, fp = judge_key(cfg), _fingerprint(script)
+    for row in reversed(db.script_versions(video_id)):
+        card = row["score_card"]
+        if card.get("judge_key") != key or card.get("fingerprint") != fp or card.get("failures"):
+            continue
+        try:
+            judged = Judgement.model_validate(card)
+        except ValidationError:
+            continue
+        if not judged.failure and judged.scores:
+            return judged
+    return None
+
+
 # ---------------------------------------------------------------- structure (code checks)
 
 def _lines_text(idx: list[int]) -> str:
@@ -754,9 +786,10 @@ def _criterion_fixes(cfg: Config, script: Script, judgement: Judgement) -> dict[
 
 
 def assess(cfg: Config, llm: LLM, script: Script, video: dict, evidence: str, cache: dict | None = None,
-           levels: list[str] = ()) -> dict:
+           levels: list[str] = (), judged: Judgement | None = None) -> dict:
     """Every check on one version of the script. `blocking` lists what stops approval apart from the score;
-    `failures` lists AI evaluations that could not be completed; `fixes` is the ordered work for the next rewrite."""
+    `failures` lists AI evaluations that could not be completed; `fixes` is the ordered work for the next rewrite.
+    `judged`: the judgement this exact script already has (earlier_judgement), used instead of judging it again."""
     cache = {} if cache is None else cache
     found = check_structure(cfg, script)
     structure = blocking_structure(cfg, script)
@@ -766,7 +799,7 @@ def assess(cfg: Config, llm: LLM, script: Script, video: dict, evidence: str, ca
         judgement = Judgement(scores=[], summary="", runs=0, disputed=[], failure=failures[0])
         claims, audit, packaging = [], None, None
     else:
-        judgement = judge(cfg, llm, script)
+        judgement = judged if judged is not None else judge(cfg, llm, script)
         if judgement.failure:
             failures.append(judgement.failure)
         claims = []
@@ -861,7 +894,9 @@ def _length_ok(state: dict) -> bool:
 
 
 def compare(cfg: Config, new: dict, old: dict) -> tuple[bool, str]:
-    """Keep a rewrite only if it is safe and better. Returns (keep, the reason, for the review)."""
+    """Keep a rewrite only if it is safe and better. Returns (keep, the reason, for the review). A rewrite that scores
+    lower than the version it would replace is never kept, even one that fixes a blocking problem: the kept version's
+    score can only stay or rise (until 2026-11-27 a fix could be kept 2 points lower, so scores fell between rounds)."""
     s = scoring(cfg)
     if new["failures"]:
         return False, f"its evaluation failed ({new['failures'][0][:120]})"
@@ -885,8 +920,11 @@ def compare(cfg: Config, new: dict, old: dict) -> tuple[bool, str]:
     fewer = len(new["blocking"]) < len(old["blocking"])
     if len(new["blocking"]) > len(old["blocking"]):
         return False, f"it adds blocking problems ({len(old['blocking'])} -> {len(new['blocking'])}){note}"
-    if fewer and gain > -s["min_gain"]:
+    if fewer and gain >= 0:
         return True, f"it fixes {len(old['blocking']) - len(new['blocking'])} blocking problem(s), score {gain:+g}{note}"
+    if fewer:
+        return False, (f"it fixes {len(old['blocking']) - len(new['blocking'])} blocking problem(s) but scores lower "
+                       f"({old['score']:g} -> {new['score']:g}), so the higher-scoring version is kept{note}")
     if gain >= s["min_gain"]:
         return True, f"score {gain:+g}{note}"
     return False, f"score {gain:+g} is under the minimum gain of {s['min_gain']}{note}"
@@ -944,8 +982,16 @@ def write_and_improve(cfg: Config, db: DB, llm: LLM, video: dict, start: Script 
         script_stage.write(cfg, llm, video, plan, analytics.lessons_for_writer(cfg, db), research.load_text(d),
                            earlier_openings(db, video["id"]))
     log.event(d, "script_state", state=GENERATED, continued=start is not None)
-    state = assess(cfg, llm, draft, video, evidence, cache, levels)
-    log.event(d, "script_state", state=EVALUATED, score=state["score"])
+
+    def measure(candidate: Script) -> dict:
+        """assess(), reusing the judgement this exact script already has (same judge), so an unchanged script keeps
+        its score instead of moving with judge noise."""
+        earlier = earlier_judgement(cfg, db, video["id"], candidate)
+        got = assess(cfg, llm, candidate, video, evidence, cache, levels, judged=earlier)
+        return got | {"judge_key": judge_key(cfg), "judged_before": earlier is not None}
+
+    state = measure(draft)
+    log.event(d, "script_state", state=EVALUATED, score=state["score"], judged_before=state["judged_before"])
     label = "current draft" if start is not None else "first draft"
     first, seen, history = state, {_fingerprint(state["script"])}, []
     _record(db, video, d, state, label, True, label)
@@ -958,7 +1004,7 @@ def write_and_improve(cfg: Config, db: DB, llm: LLM, video: dict, start: Script 
             return False
         seen.add(_fingerprint(candidate))
         log.event(d, "script_state", state=REWRITTEN, label=label)
-        new = assess(cfg, llm, candidate, video, evidence, cache, levels)
+        new = measure(candidate)
         keep, why = compare(cfg, new, state)
         log.event(d, "script_state", state=REEVALUATED, label=label, kept=keep, score=new["score"])
         _record(db, video, d, new, label, keep, why)
@@ -1061,7 +1107,10 @@ def _card_extras(state: dict, reasons: list[str]) -> dict:
 
 def _record(db: DB, video: dict, d: Path, state: dict, label: str, kept: bool, why: str) -> None:
     db.add_script_version(video["id"], state["script"].model_dump(), state["score"],
-                          state["card"].model_dump() | {"label": label, "kept": kept, "why": why})
+                          state["card"].model_dump() | {"label": label, "kept": kept, "why": why,
+                                                        "fingerprint": _fingerprint(state["script"]),
+                                                        "judge_key": state.get("judge_key", ""),
+                                                        "judged_before": state.get("judged_before", False)})
     log.event(d, "script_version", label=label, kept=kept, why=why, **_summary(state), failures=state["failures"],
               reasons=state["blocking"][:5], disputed=state["card"].disputed)
 

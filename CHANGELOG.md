@@ -1,5 +1,61 @@
 # Changelog
 
+## 2026-11-28: scores that don't fall, and Flow prompts checked before any clip is made
+
+Two problems from the live channel. Script scores fell after rewrites. And Flow clips didn't match their lines, which
+cost regenerations and credits.
+
+**Why scores fell (`script_versions` of videos #2, #6 and #10):**
+- The judge is noisy. The same text scored 73.2 then 70.0 (#10), 60.0 then 59.5 (#2), and 66.8 then 70.5 (#6). Each
+  new run of the loop judged its starting script again, and the new number replaced the stored score.
+- `compare` kept a rewrite that fixed a blocking problem even when it scored up to 2 points lower (`min_gain`).
+- The post-render virality revision replaced the script when it fell by less than 2 points (`scoring.regression`).
+
+**Why clips didn't match (`media/00012/_review/visual_log.jsonl`: 72 clip checks, 37 rejections):**
+- Video #12's 66 prompts were written outside the pipeline, so none went through the prompt check (Gate 1).
+- Most rejections were the video model drawing a reasonable prompt wrong, not a mismatched prompt. It produced
+  garbled text on maps, dials and boards (7), the wrong counts or physics (cube, spirit level, light loop, fringes),
+  malformed instruments, bubble plumes and lit windows on "silent" submarines, and subjects that morph.
+- 10 clips were rejected only for relevance 70-74 against the bar of 75, with nothing else wrong. You kept all of them
+  by hand afterwards.
+- Only a few prompts were about the wrong thing, such as hands on a chart for "this machine", or a laptop for "navies
+  don't publish their methods".
+
+**Changed:**
+- **The kept score never falls.** `compare` keeps a rewrite that fixes a blocking problem only if it scores the same
+  or higher; otherwise the higher-scoring version stays, and the reason says so. The virality revision is used only
+  if it doesn't score lower.
+- **An unchanged script keeps its score** (`scorer.earlier_judgement`). Each version now stores its fingerprint and
+  `judge_key` (rubric, style guide, channel text, model, effort, judge runs). The same script under the same judge
+  reuses its judgement, with no Claude call. A changed rubric or style guide means a fresh judgement. Versions stored
+  before today have no key, so they are judged once more.
+- **`python -m ytauto prompts <id> --file <path>`** checks hand-written prompts before any clip is made. Every prompt
+  gets the same review and rules as a planned one (`visual_plan.prompt_problems`). A failing prompt is repaired from a
+  scene card that is told why it failed, and a line no clip can show is marked for an explainer card.
+  - It writes `ai_clips/CHECKED_PROMPTS.md` and records passed and repaired prompts for the clip check, replacing a
+    stale scene card. Your file is only read.
+  - It reads your format (`### Line 01`, counted from 1) and NEEDED.md's (`## line_000.mp4`). On your v4 file it finds
+    66 prompts and skips the 4 explainer-card notes.
+- **`visuals.render_risks`** lists six failure patterns from video #12's clip checks. The planner plans around them,
+  and the prompt check scores a prompt that asks for one as hard to render. You can edit the list.
+- **`visuals.min_clip_relevance` (70)** is the clip check's own pass mark. The prompt check keeps `min_relevance` (75).
+- **The stock-trope rule ignores negations.** "no holograms or on-screen interfaces" no longer counts as a hologram.
+  Before this fix, every one of video #12's prompts would have been flagged.
+- 10 tests added.
+
+**Not changed:**
+- Judges are still noisy for scripts that do change. Under the stricter rule, a rewrite that fixes a fact but scores a
+  point lower from noise is not kept, and the fix waits for a later round or for you.
+- A clip that already passed is not re-checked when its line's narration changes later (as #12's fact fixes did to
+  25 lines). This still needs work.
+
+| Default | Was | Now |
+|---|---|---|
+| A rewrite that fixes a blocking problem | kept up to `min_gain` (2) points lower | kept only at the same or a higher score |
+| Virality revision | used unless 2+ points lower | used only if not lower |
+| `visuals.min_clip_relevance` | (used `min_relevance`, 75) | 70 |
+| `visuals.render_risks` | none | 6 patterns |
+
 ## 2026-11-25: respellings are spoken as syllables, not letters
 
 Kokoro reads a short run of capitals as letters, and respellings mark the stressed syllable in capitals. So

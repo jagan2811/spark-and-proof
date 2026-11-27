@@ -193,6 +193,13 @@ class DB:
         self.conn.commit()
         return version
 
+    def script_versions(self, video_id: int) -> list[dict]:
+        """Every stored version of this video's script, oldest first: {version, script, score, score_card}."""
+        rows = self.conn.execute("SELECT version, script, score, score_card FROM script_versions WHERE video_id = ? "
+                                 "ORDER BY id", (video_id,)).fetchall()
+        return [{"version": r["version"], "script": json.loads(r["script"] or "null"), "score": r["score"],
+                 "score_card": json.loads(r["score_card"] or "{}") or {}} for r in rows]
+
     def rewrite_count(self, video_id: int, labels: tuple[str, ...]) -> int:
         """How many stored script versions of this video were rewrites (their label starts with one of `labels`):
         the across-runs limit counts these, so re-running `improve` can't rewrite a script without end."""

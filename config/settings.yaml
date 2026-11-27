@@ -107,6 +107,15 @@ visuals:                   # AI clips: scene cards, the prompt check (Gate 1) an
   min_point_visible: 4     # Gate 1: a line with nothing to film (point_visible 0-3) becomes an explainer card
   flow_pilot: 5            # clips listed in NEEDED.md at once until this many have been checked ...
   pilot_pass_share: 0.5    # ... and at least this share of them passed
+  min_clip_relevance: 70   # Gate 2: a finished clip scoring under this (0-100) is rejected. Lower than min_relevance:
+                           # video #12 lost 10 clips at 70-74 with nothing else wrong, and you kept them all by hand
+  render_risks:            # what Flow got wrong before; the planner avoids these and the prompt check scores them as unrenderable
+    - "Readable text or numbers: maps, charts, dials, gauges, compass cards, screens, labels and markings on boards come out as garbled letters (video #12: 7 clips). Keep them out of frame or blurred, never the subject."
+    - "Exact counts, layouts and physics demonstrations (three sensors on a cube, a spirit level, two beams around a loop, interference fringes, a sphere floating with nothing touching it): the model draws a different number or the wrong physics."
+    - "Precision tools and instruments named but not described (sextant, dividers, gyroscope gimbals): they come out malformed. Describe the shape, or show something simpler."
+    - "Vessels underwater: the model adds bubble plumes, lit windows and searchlights. On any line about stealth, silence or darkness, forbid them explicitly."
+    - "One subject that changes into another, two overlapping copies, or a camera move that reveals a second subject: keep one subject, one simple action, one slow move."
+    - "Depth and light: 'deep' or 'dark' water still comes out sunlit unless the prompt says there is no light from above."
 
 pipeline:
   max_stage_failures: 3    # a stage that fails this many times in a row for a video is paused, not retried

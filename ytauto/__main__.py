@@ -63,6 +63,9 @@ def main() -> None:
     cr.add_argument("--credits", type=int, help="credits Flow charged for it")
     cr.add_argument("--outcome", default="ok", choices=["ok", "failed", "rejected"])
     cr.add_argument("--note", default="")
+    pc = sub.add_parser("prompts", help="check hand-written Flow prompts against the script before making the clips")
+    pc.add_argument("id", type=int)
+    pc.add_argument("--file", required=True, help="prompt file: '## Line 01' (counted from 1) or '## line_000.mp4' headings")
     sub.add_parser("diagnose", help="funnel diagnosis of every published video from its latest analytics")
     cl = sub.add_parser("calls", help="Claude calls from llm_times.jsonl by video and stage: count, minutes, cost")
     cl.add_argument("--video", type=int, help="only this video")
@@ -89,7 +92,7 @@ def main() -> None:
 
 # Commands that write to a video's row or files (they wait for a running `run`).
 WRITES = {"approve", "reject", "improve", "rebrief", "research", "title", "retry", "virality", "studio",
-          "performance", "credits"}
+          "performance", "credits", "prompts"}
 
 
 def _dispatch(args: argparse.Namespace, cfg, db: DB) -> None:
@@ -239,6 +242,8 @@ def _dispatch(args: argparse.Namespace, cfg, db: DB) -> None:
                 raise SystemExit("--credits is required with --line")
             flow_credits.record(d, args.line, args.credits, args.outcome, args.note)
         print(flow_credits.report(d))
+    elif args.cmd == "prompts":
+        _check_prompts(args, cfg, db)
     elif args.cmd == "calls":
         from .llm import call_summary
         print(call_summary(args.video))
@@ -263,6 +268,40 @@ def _dispatch(args: argparse.Namespace, cfg, db: DB) -> None:
         credentials(interactive=True)
         print("YouTube authorised; token saved to config/token.json")
 
+def _check_prompts(args: argparse.Namespace, cfg, db: DB) -> None:
+    """`prompts <id> --file F`: Gate 1 for a prompt file written outside the pipeline. Writes
+    media/<id>/ai_clips/CHECKED_PROMPTS.md (an earlier one is moved to _review/) and records passed and repaired prompts
+    for the clip check. The file you gave is only read."""
+    from datetime import datetime
+    from pathlib import Path
+
+    from .schemas import Script
+    from .stages import script as script_stage
+    from .stages import visual_plan
+    v = db.get(args.id)
+    if not v or not v.get("script"):
+        raise SystemExit(f"Video {args.id} has no script to check prompts against")
+    src = Path(args.file)
+    if not src.is_file():
+        raise SystemExit(f"No prompt file at {src}")
+    prompts = visual_plan.read_prompt_file(src.read_text(encoding="utf-8"))
+    if not prompts:
+        raise SystemExit(f"No prompts found in {src}: each needs a heading such as '## Line 01' or '## line_000.mp4' "
+                         "followed by the prompt (a ```text block or a paragraph)")
+    script, d = Script.model_validate(v["script"]), cfg.video_dir(args.id)
+    results = visual_plan.check_prompts(cfg, LLM(cfg), script, d, prompts, script_stage.FLOW_STYLE)
+    out = d / "ai_clips" / "CHECKED_PROMPTS.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if out.exists():
+        (d / "_review").mkdir(parents=True, exist_ok=True)
+        out.replace(d / "_review" / f"CHECKED_PROMPTS_before_{datetime.now():%Y%m%d_%H%M%S}.md")
+    out.write_text(visual_plan.checked_report(script, results, src.name), encoding="utf-8")
+    counts: dict[str, int] = {}
+    for r in results.values():
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    print(f"{len(results)} prompt(s) checked: " + ", ".join(f"{n} {k}" for k, n in counts.items()))
+    print(f"Report and prompts to use: {out}")
+    db.note(args.id, f"prompt file {src.name} checked: " + ", ".join(f"{n} {k}" for k, n in counts.items()))
 
 if __name__ == "__main__":
     main()

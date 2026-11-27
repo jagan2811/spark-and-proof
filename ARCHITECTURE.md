@@ -109,7 +109,14 @@ GENERATED ─► EVALUATED ─┬─► APPROVED                                
 
 **A rewrite is kept** (`compare`) only if its evaluation completed, it breaks no mandatory rule, adds no critical
 factual problem, keeps the length in range, does not push a critical criterion under its minimum, and either fixes a
-blocking problem or gains `scoring.min_gain` points. Otherwise it is stored as rejected and the previous version stays.
+blocking problem without scoring lower or gains `scoring.min_gain` points. Otherwise it is stored as rejected and the
+previous version stays, so the kept score never falls. The post-render virality revision follows the same rule: a
+revision scoring lower than the approved script is not used.
+
+**An unchanged script keeps its score.** Each stored version records its script's fingerprint and `judge_key` (rubric,
+style guide, channel text, model, effort and number of judge runs). When the loop meets a script it has judged before
+under the same key (the `improve <id>` start, or a rewrite that repeats an earlier version), it reuses that judgement
+instead of judging again (`earlier_judgement`), so judge noise can't move the score of text that didn't change.
 
 **The loop stops** when the first of these is true. The reason is written to `script_review.md` and the score card:
 

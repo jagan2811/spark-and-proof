@@ -190,8 +190,9 @@ def _revise_or_fail(p: _Production, report: dict, checklist: dict, vir: dict, ga
         s_score, card, s_issues = scorer.evaluate(cfg, llm, new)
         # AI clips are matched by line number, so a revision must keep the line count.
         clips_fit = len(new.lines()) == len(script.lines()) or not (d / "ai_clips").exists()
+        # Never a lower score: until 2026-11-27 a revision up to 2 points lower (scoring.regression) replaced the script.
         worse = ([f"quality fell {video['script_score']} -> {s_score}"]
-                 if video.get("script_score") is not None and s_score <= video["script_score"] - sc["regression"] else [])
+                 if video.get("script_score") is not None and s_score < video["script_score"] else [])
         why = "; ".join(s_issues + worse + scorer.under_minimum(cfg, card) + ([] if clips_fit else ["the line count changed"]))
         db.add_script_version(video["id"], new.model_dump(), s_score, card.model_dump() | {
             "label": "virality revision", "kept": not why, "why": why or f"revised for {len(fixes)} failed item(s)"})

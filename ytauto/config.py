@@ -75,7 +75,7 @@ SETTING_LIMITS = [
     ("visuals", "min_relevance", 1, 100), ("visuals", "min_subject", 0, 10), ("visuals", "min_accuracy", 0, 10),
     ("visuals", "max_prompt_repairs", 0, 5), ("visuals", "max_clip_attempts", 1, 10), ("visuals", "clip_frames", 2, 12),
     ("visuals", "min_renderable", 0, 10), ("visuals", "min_point_visible", 0, 10), ("visuals", "flow_pilot", 1, 200),
-    ("visuals", "pilot_pass_share", 0, 1),
+    ("visuals", "pilot_pass_share", 0, 1), ("visuals", "min_clip_relevance", 1, 100),
     ("review", "max_fallback_share", 0, 1), ("review", "max_card_share", 0, 1), ("review", "min_varied_pace", 0, 1),
     ("review", "max_slow_share", 0, 1), ("review", "pause_seconds", 0.1, 5), ("review", "pauses_per_minute", 0, 10),
     ("review", "min_audible_pauses", 0, 1), ("render", "max_shot_seconds", 1, 60), ("llm", "cli_timeout_minutes", 1, 120),
@@ -99,6 +99,9 @@ def settings_problems(settings: dict) -> list[str]:
     for name, low in (((settings or {}).get("scoring") or {}).get("criterion_minimums") or {}).items():
         if isinstance(low, bool) or not isinstance(low, (int, float)) or not 0 <= low <= 10:
             out.append(f"scoring.criterion_minimums.{name} must be 0-10, got {low!r}")
+    risks = ((settings or {}).get("visuals") or {}).get("render_risks")
+    if risks is not None and (not isinstance(risks, list) or not all(isinstance(r, str) and r.strip() for r in risks)):
+        out.append("visuals.render_risks must be a list of non-empty sentences")
     u = (settings or {}).get("upload") or {}
     if u and u.get("privacy") not in ("private", "unlisted", "public"):
         out.append(f"upload.privacy must be private, unlisted or public, got {u.get('privacy')!r}")
