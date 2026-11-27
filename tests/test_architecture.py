@@ -1664,3 +1664,35 @@ def test_a_trope_named_only_to_forbid_it_is_not_drift(env):
     style = "Documentary look. No text, no logos, no faces, no holograms or on-screen interfaces."
     assert visual_plan.drift(f"Researchers at GPU servers. {style}", script, 3, AI_CTX, words) == []
     assert visual_plan.drift("A hologram floats over the desk. Without any sunrise.", script, 3, AI_CTX, words) == ["hologram"]
+
+
+def test_a_passed_clip_is_checked_again_when_its_line_is_reworded(env, tmp_path):
+    """Video #12's fact fixes reworded 25 lines after their clips had passed, and nothing checked them again (AUD-45)."""
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    d = _clip_dir(cfg, tmp_path)
+    script = _ai_script(cfg)
+    good = VisualLLM([SceneCards(cards=[LAB])], clip=_clip(93))
+    assert visual_plan.check_new_clips(live, good, script, d) == {}
+    assert visual_plan.check_new_clips(live, good, script, d) == {}                       # same words: not checked again
+    assert sum(n == "ClipCheck" for n, _ in good.prompts) == 1
+    reworded = script.model_copy(deep=True)
+    reworded.lines()[3].narration = "The team then measured something else entirely."
+    bad = visual_plan.check_new_clips(live, VisualLLM([SceneCards(cards=[LAB])], clip=_clip(40, subject=2)), reworded, d)
+    assert "reworded after this clip passed" in bad[3] and (d / "ai_clips" / "rejected" / "line_003_1.mp4").exists()
+    log = [json.loads(x) for x in (d / "_review" / "visual_log.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert any(r["kind"] == "clip_recheck" and r["narration"].startswith("The team then measured") for r in log)
+
+
+def test_a_clip_passed_before_the_record_existed_is_not_rechecked_on_upgrade(env, tmp_path):
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    d = _clip_dir(cfg, tmp_path)
+    sha = visual_plan._sha(d / "ai_clips" / "line_003.mp4")
+    (d / "_review" / "clips_passed.json").write_text(json.dumps([sha]), encoding="utf-8")   # an older video's record
+    llm = VisualLLM([SceneCards(cards=[LAB])], clip=_clip(10))
+    assert visual_plan.check_new_clips(live, llm, _ai_script(cfg), d) == {} and not any(n == "ClipCheck" for n, _ in llm.prompts)
+    saved = json.loads((d / "_review" / "clips_passed_for.json").read_text(encoding="utf-8"))
+    assert saved[sha] == _ai_script(cfg).lines()[3].narration                              # today's wording is its baseline

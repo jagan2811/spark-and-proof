@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-11-28: a passed clip is checked again when its line is reworded (AUD-45)
+
+Video #12's fact fixes reworded 25 lines after their Flow clips had passed the clip check. The check remembered a
+clip by its file alone, so none of them was checked against the new wording.
+
+- **`check_new_clips` records the narration each clip passed for** (`_review/clips_passed_for.json`, keyed by the
+  clip's content). When that line's narration has changed, the clip is checked again before it is used.
+  - A clip that still fits stays, and its record takes the new wording.
+  - A clip that no longer fits is moved to `ai_clips/rejected/` like any rejected clip, and its line asks for a new
+    clip, with the reason starting "the line was reworded after this clip passed". Its Flow credits are not marked as
+    wasted, because it fitted the line it was made for.
+  - Each re-check is logged as `clip_recheck` in `_review/visual_log.jsonl`, with the old and new wording.
+- A clip moved to another line number by `realign` keeps its record: the comparison is by wording, not by number.
+- Clips that passed before this record existed take today's wording as their baseline and are not checked again now.
+  So video #12's past rewording is not caught retroactively; only changes from here on are.
+- 2 tests added.
+
 ## 2026-11-28: scores that don't fall, and Flow prompts checked before any clip is made
 
 Two problems from the live channel. Script scores fell after rewrites. And Flow clips didn't match their lines, which
@@ -47,7 +64,7 @@ cost regenerations and credits.
 - Judges are still noisy for scripts that do change. Under the stricter rule, a rewrite that fixes a fact but scores a
   point lower from noise is not kept, and the fix waits for a later round or for you.
 - A clip that already passed is not re-checked when its line's narration changes later (as #12's fact fixes did to
-  25 lines). This still needs work.
+  25 lines). Fixed the same day (AUD-45, entry above).
 
 | Default | Was | Now |
 |---|---|---|

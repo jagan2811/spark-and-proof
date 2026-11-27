@@ -187,7 +187,8 @@ title in `idea.chosen_title`, which `script.lock_title` re-applies after every r
 7. Lines still without relevant footage → `visual_plan.request_clips` (scene cards; diagram lines and lines whose point
    no clip shows → explainer cards via `graphics.add`; **Gate 1** relevance and renderability review, up to 2
    repairs; planner and reviewer both see `visuals.render_risks`) → `ai_clips/NEEDED.md` + `prompts.json` →
-   **`CLIPS_NEEDED`**, return. Gate 2 (`check_new_clips`) passes a finished clip at `visuals.min_clip_relevance`.
+   **`CLIPS_NEEDED`**, return. Gate 2 (`check_new_clips`) passes a finished clip at `visuals.min_clip_relevance`,
+   and checks a passed clip again when its line's narration has changed (`_review/clips_passed_for.json`).
 8. First time only: `judge(planned)` before rendering: `package()` (title plan, hashtags, metadata, thumbnail plan,
    thumbnails, A/B pairs, `review.thumbnails`, up to 3 rounds) → `review.checklist` → `virality.score` (3 judges,
    majority) → packaging redo if weak → `virality.gates`. Fail beyond `pre_render_margin` → `revise_or_fail` →

@@ -134,6 +134,8 @@ are in `scoring.rules` (`banned_phrases`, `max_question_share`, `max_same_openin
 | `script_review.md` | Scores, every version tried, and why the rewrite loop stopped |
 | `_review/revision_plan_<n>.json` | The consolidated plan sent to the writer in rewrite n |
 | `ai_clips/NEEDED.md`, `ai_clips/prompts.json` | Flow clips to make, and what each existing clip was made to show |
+| `ai_clips/CHECKED_PROMPTS.md` | Your own prompt file after `prompts <id> --file`: which prompts are ready, repaired, cards or held |
+| `_review/clips_passed_for.json` | The narration each passed clip was checked against; a reworded line's clip is checked again |
 | `checklist.md`, `virality.md` | The quality checklist and the pre-publish evaluation with all gates |
 | `_review/render.json` | Whether the last render finished and which script it was made from |
 | `title_plan.md`, `thumbnail_plan.md` | Scored title and thumbnail candidates with image prompts |

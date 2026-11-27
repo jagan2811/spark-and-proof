@@ -708,12 +708,17 @@ def check_new_clips(cfg: Config, llm: LLM, script: Script, d: Path) -> dict[int,
     """Gate 2 for every clip in ai_clips/ not checked before (by content, so a checked clip is never checked or remade
     again). A rejected clip moves to ai_clips/rejected/ with its reason, so the line asks for a new clip whose prompt
     says what went wrong. After visuals.max_clip_attempts rejections for one line, the clip is kept and left to you.
-    Returns {line: reason} for the clips rejected now."""
+    A passed clip is checked again when the narration it passed for has changed (_review/clips_passed_for.json):
+    video #12's fact fixes reworded 25 lines after their clips had passed, and nothing re-checked them. A clip that
+    passed before this record existed takes today's wording as its baseline. Returns {line: reason} for the clips
+    rejected now."""
     clips = d / "ai_clips"
     if not clips.exists() or cfg.dry_run:
         return {}
     passed_file, tries_file = d / "_review" / "clips_passed.json", d / "_review" / "clip_rejections.json"
     passed = set(json.loads(passed_file.read_text(encoding="utf-8"))) if passed_file.exists() else set()
+    for_file = d / "_review" / "clips_passed_for.json"   # {clip sha: the narration it passed for}
+    passed_for = json.loads(for_file.read_text(encoding="utf-8")) if for_file.exists() else {}
     rejected_now, history = {}, _rejections(d)
     counts = json.loads((d / "_review" / "clip_attempts.json").read_text(encoding="utf-8")) if (d / "_review" / "clip_attempts.json").exists() else {}
     prompts = json.loads((clips / "prompts.json").read_text(encoding="utf-8")) if (clips / "prompts.json").exists() else {}
@@ -725,25 +730,35 @@ def check_new_clips(cfg: Config, llm: LLM, script: Script, d: Path) -> dict[int,
         if not m or int(m[1]) >= n_lines:
             continue
         i, sha = int(m[1]), _sha(f)
-        if sha in passed:
-            continue
+        now = script.lines()[i].narration
+        recheck = sha in passed
+        if recheck:
+            if passed_for.setdefault(sha, now) == now:   # unchanged (or no record yet: today's wording is the baseline)
+                continue
+            log(d, kind="clip_recheck", line=i, file=f.name, passed_for=passed_for[sha], narration=now)
         key = f"line_{i:03d}"
         why = check_clip(cfg, llm, script, i, f, known_cards.get(key), prompts.get(key, script.lines()[i].visual), d)
         if not why:
             passed.add(sha)
+            passed_for[sha] = now
             continue
+        passed.discard(sha)
+        passed_for.pop(sha, None)
         counts[key] = counts.get(key, 0) + 1
         if counts[key] >= int(settings(cfg)["max_clip_attempts"]):
             passed.add(sha)   # kept: three clips for this line failed, so a person decides (the footage review still sees it)
+            passed_for[sha] = now
             log(d, kind="clip_kept_for_human", line=i, file=f.name, problems=why, attempts=counts[key])
             continue
         (clips / "rejected").mkdir(exist_ok=True)
         target = clips / "rejected" / f"{f.stem}_{counts[key]}.mp4"
         shutil.move(str(f), str(target))
-        from . import flow_credits
-        flow_credits.mark_rejected(d, i)
-        rejected_now[i] = history[i] = "; ".join(why)
+        if not recheck:   # a clip that fitted the old wording wasn't wasted: its credits stay recorded as used
+            from . import flow_credits
+            flow_credits.mark_rejected(d, i)
+        rejected_now[i] = history[i] = ("the line was reworded after this clip passed; " if recheck else "") + "; ".join(why)
     passed_file.write_text(json.dumps(sorted(passed)), encoding="utf-8")
+    for_file.write_text(json.dumps(passed_for, indent=1, ensure_ascii=False), encoding="utf-8")
     tries_file.write_text(json.dumps({str(k): v for k, v in history.items()}, indent=1, ensure_ascii=False), encoding="utf-8")
     (d / "_review" / "clip_attempts.json").write_text(json.dumps(counts, indent=1), encoding="utf-8")
     return rejected_now
