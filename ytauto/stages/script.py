@@ -54,9 +54,14 @@ SCRIPT_RULES = """Script rules:
 - `pronunciations`: every name, term or abbreviation the narrator could say wrongly, with a plain respelling."""
 
 
-FLOW_STYLE = ("Cinematic, photorealistic, documentary look, shallow depth of field, slow smooth camera move. "
-              "Colour palette: deep navy blue with warm yellow accents. Keep the lower-left of the frame darker and "
-              "uncluttered. No text, no readable letters or numbers, no logos, no watermark, no faces.")
+# Bright on purpose: "deep navy blue" and "keep the lower-left darker" gave video #12 a median clip brightness of 61/255
+# and near-silhouettes the viewer could barely see. The on-screen label carries its own dark glass, so the frame doesn't
+# need a dark corner, only an uncluttered one.
+FLOW_STYLE = ("Cinematic, photorealistic documentary look, sharp focus on the subject, slow smooth camera move. "
+              "Bright, balanced lighting: the subject is clearly lit and fully visible, correct exposure, realistic "
+              "colours, open shadows with visible detail, never underexposed. Navy blue and warm yellow accents where "
+              "they fit the scene. Keep the lower-left of the frame uncluttered. No text, no readable letters or "
+              "numbers, no logos, no watermark, no faces.")
 
 
 def _system(cfg: Config) -> str:

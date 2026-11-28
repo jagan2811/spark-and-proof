@@ -108,6 +108,8 @@ The file is checked at startup; a wrong type or a value outside its range stops 
 | `llm.cli_timeout_minutes` | 15 | A Claude Code call still running after this is an error |
 | `visuals.min_renderable`, `min_point_visible` | 6, 4 | Gate 1: a prompt a video model can't render goes back for repair; a line with nothing to film becomes an explainer card |
 | `visuals.min_clip_relevance` | 70 | The clip check's pass mark for a finished Flow clip (the prompt check uses `min_relevance`, 75) |
+| `visuals.min_visibility` | 7 | Prompt check: a prompt whose subject won't be clearly lit (0-10) is repaired |
+| `visuals.min_clip_brightness` | 25 | Clip check: a finished clip darker than this (mean frame brightness 0-255) is rejected |
 | `visuals.render_risks` | 6 sentences | What Flow got wrong before; the planner avoids them and the prompt check scores a prompt asking for one as hard to render. Edit freely |
 | `visuals.flow_pilot`, `pilot_pass_share` | 5, 0.5 | Flow clips listed at once until, of the last 2 × this many checks, at least this many were made and this share passed |
 | `pipeline.max_stage_failures` | 3 | Failures in a row before a stage is paused |

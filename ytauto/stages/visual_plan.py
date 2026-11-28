@@ -39,6 +39,8 @@ DEFAULTS = {"min_relevance": 85, "min_subject": 8, "min_accuracy": 8, "max_promp
             # point_visible under this sends a line to an explainer card. 4 (not 7): on video #10's re-plan a 7 turned
             # filmable lines (the opening find, a metal detectorist, a figurine) into cards; 0-3 means nothing to film.
             "min_renderable": 6, "min_point_visible": 4,
+            # Lighting (2026-11-28): Gate 1's visibility score (0-10) and Gate 2's measured frame brightness (0-255).
+            "min_visibility": 7, "min_clip_brightness": 25,
             # Clips listed in NEEDED.md at once until enough of them pass the clip check (see request_clips).
             "flow_pilot": 5, "pilot_pass_share": 0.5,
             # Gate 2's own pass mark for a finished clip, under the prompt's: on video #12 the clip check rejected 10
@@ -137,12 +139,13 @@ def neighbours(script: Script, i: int) -> dict:
 
 def assemble(card: SceneCard, style: str, appearance: str = "") -> str:
     """The prompt, in a fixed order code controls: subject and action, what the subject looks like (the video's fixed
-    description, for a rare subject), environment, required elements, camera, then the channel's style. The style can
-    only ever come after the subject."""
+    description, for a rare subject), environment, required elements, lighting, camera, then the channel's style. The
+    style can only ever come after the subject."""
     parts = [f"{card.main_subject.strip().rstrip('.')}: {card.action.strip().rstrip('.')}.",
              f"What it looks like: {appearance.strip().rstrip('.')}." if appearance.strip() else "",
              f"Setting: {card.environment.strip().rstrip('.')}." if card.environment.strip() else "",
              f"In frame: {', '.join(e.strip() for e in card.required_elements if e.strip())}." if card.required_elements else "",
+             f"Lighting: {card.lighting.strip().rstrip('.')}." if card.lighting.strip() else "",
              f"Camera: {card.camera.strip().rstrip('.')}." if card.camera.strip() else "",
              f"Not in frame: {', '.join(e.strip() for e in card.forbidden_elements if e.strip())}." if card.forbidden_elements else "",
              style]
@@ -167,14 +170,21 @@ def cards(cfg: Config, llm: LLM, script: Script, ctx: VideoContext, lines: list[
                 "- main_subject: the real subject of THIS line, taken from the narration and the video context. Words "
                 "like breakthrough, success, victory, progress, journey or discovery describe tone, never the subject: "
                 "for 'the breakthrough changed how researchers train models', the subject is model training in an AI lab.\n"
-                "- action: what the subject visibly does.\n"
+                "- action: what the subject visibly does, as the narration describes it.\n"
                 "- visual_type: literal (the real thing), explanatory (a grounded visualisation of something that can't "
                 "be filmed: data flow, molecules, an orbit) or metaphorical. Use metaphorical ONLY when the narration "
                 "itself uses that metaphor, and copy its words into metaphor_from_script; otherwise leave that empty.\n"
-                "- environment: where, consistent with the scenes before and after.\n"
+                "- environment: where, with the background details that place it; consistent with the scenes before and "
+                "after (the same subject keeps the same look, setting and colours from one line to the next unless the "
+                "narration moves on).\n"
                 "- required_elements: 2-5 things that must be in frame. forbidden_elements: anything that would mislead "
                 "here, starting with the video's off-limits list.\n"
-                "- camera: one slow move.\n"
+                "- camera: the angle, where the subject sits in the frame, and one slow move.\n"
+                "- lighting: where the light comes from and how it falls on the subject, so the subject is bright, "
+                "clearly lit and fully visible, with realistic colour and open shadows. A dark place (deep sea, night, "
+                "a dim room) is shown with the subject lit by its own lamps, a work light or a soft fill against darker "
+                "surroundings, never as a silhouette or 'barely visible': darkness the narration states belongs in the "
+                "background, not on the subject.\n"
                 "- method: exactly 'flow' or 'graphic'. graphic ONLY for what a labelled diagram shows better than any "
                 "picture: numbers to read, a size or count comparison, a map, a timeline, or a quotation to be read on "
                 "screen (it becomes an explainer card, not a Flow clip). Everything else is flow, argument lines "
@@ -250,7 +260,8 @@ def prompt_problems(cfg: Config, script: Script, ctx: VideoContext | None, i: in
     return out
 
 
-SCORE_PROBLEMS = ("relevance ", "subject match ", "scientific accuracy ", NOT_FILMABLE, "a video model can't render")
+SCORE_PROBLEMS = ("relevance ", "subject match ", "scientific accuracy ", NOT_FILMABLE, "a video model can't render",
+                  "lighting: ")
 
 
 def score_problems(s: dict, check: PromptCheck) -> list[str]:
@@ -268,6 +279,9 @@ def score_problems(s: dict, check: PromptCheck) -> list[str]:
     if check.renderable < s["min_renderable"]:
         out.append(f"a video model can't render this reliably ({check.renderable}/10): describe the subject plainly, "
                    "one subject and one simple action, nothing exact to count or compare")
+    if check.visibility < s["min_visibility"]:
+        out.append(f"lighting: the subject won't be clearly visible ({check.visibility}/10): light it directly (its own "
+                   "lamps, a work light or a soft fill), no silhouettes or near-darkness on the subject")
     return out
 
 
@@ -290,6 +304,10 @@ def review(cfg: Config, llm: LLM, script: Script, ctx: VideoContext, prompts: di
                 "so a shot of the object, place, person's work or event the line mentions scores high. Score 0-3 ONLY "
                 "when the line is pure argument, a quotation or a statement about records with nothing to film, "
                 "4-6 when the shot is loosely tied to the line, 7-10 when it shows what the line is about); "
+                "visibility (will the subject be clearly lit and easy to see, with correct exposure? 0-4 for a "
+                "silhouette, 'barely visible', near-darkness, heavy shadow on the subject, or a night, deep-sea or dark "
+                "scene with no light named on the subject; 7-10 when the prompt lights the subject clearly, even "
+                "against a dark background); "
                 "overall_relevance 0-100. List unrelated_elements (objects, places or people the script doesn't call for) and "
                 "misleading_elements (anything implying an event, result or place that isn't real). Ignore the channel "
                 "style sentence at the end of each prompt and the 'Not in frame' list. Score renderable 5 or lower for a "
@@ -683,12 +701,25 @@ def check_clip(cfg: Config, llm: LLM, script: Script, i: int, clip: Path, card: 
         out.append(f"visual defects ({'; '.join(result.defects) or 'incoherent'})")
     if result.blocking_problems:
         out.append(f"wrong for this line: {'; '.join(result.blocking_problems)}")
+    # Measured, not judged: the mean brightness of the frames taken across the clip.
+    light = brightness([work / f"{clip.stem}_{k}.jpg" for k in range(int(s["clip_frames"]))])
+    if light is not None and light < s["min_clip_brightness"]:
+        out.append(f"too dark: brightness {light:.0f}/255 (needs {s['min_clip_brightness']}); light the subject clearly")
     # The reviewer's notes never reject a clip on their own (video #10 lost 10 clips that passed every score to notes
     # such as "neutral museum-style prop, not a problem"); when it is rejected anyway, they tell the next prompt more.
     notes = [f"misleading: {', '.join(result.misleading_elements)}"] * bool(result.misleading_elements) \
         + [f"unrelated: {', '.join(result.unrelated_elements)}"] * bool(result.unrelated_elements)
-    log(d, kind="clip", line=i, file=clip.name, check=result.model_dump(), problems=out, notes=notes)
+    log(d, kind="clip", line=i, file=clip.name, check=result.model_dump(), problems=out, notes=notes,
+        brightness=None if light is None else round(light, 1))
     return out + notes if out else []
+
+
+def brightness(paths: list[Path]) -> float | None:
+    """Mean brightness (0-255) of the frames that exist, or None when none does. On video #12, clips under 25 were
+    near-silhouettes (the submarine barely visible); from about 30 up the subject was clear on a dark background."""
+    from PIL import ImageStat
+    values = [ImageStat.Stat(Image.open(p).convert("L")).mean[0] for p in paths if p.exists()]
+    return sum(values) / len(values) if values else None
 
 
 def _sha(path: Path) -> str:
@@ -777,13 +808,14 @@ def _fake_cards(lines: list[int], ctx: VideoContext) -> SceneCards:
                                        action="shown in detail", visual_type="literal", metaphor_from_script="",
                                        environment="a research laboratory", required_elements=["laboratory bench"],
                                        forbidden_elements=list(ctx.off_limits), camera="slow push-in", method="flow",
-                                       shows_main_subject=False)
+                                       shows_main_subject=False, lighting="soft, even daylight on the bench")
                              for i in lines])
 
 
 def _fake_checks(prompts: dict[int, str]) -> PromptChecks:
     return PromptChecks(checks=[PromptCheck(line=i, subject_match=9, action_match=9, context_match=9, scientific_accuracy=9,
                                             visual_clarity=9, overall_relevance=90, renderable=9, point_visible=9,
+                                            visibility=9,
                                             unrelated_elements=[], misleading_elements=[], reason="dry run") for i in prompts])
 
 

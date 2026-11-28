@@ -511,6 +511,9 @@ class SceneCard(BaseModel):
     # The video's main subject itself is in frame (so its fixed appearance goes into the prompt). Stated by the planner:
     # matching words wrongly gave a shot of "Roman clay roof tile" the dodecahedron's description (video #10, line 63).
     shows_main_subject: bool
+    # Where the light comes from and how the subject is lit, so it is clearly visible. "" on cards planned before
+    # 2026-11-28 (their prompts carry only the channel style's lighting).
+    lighting: str = ""
 
 
 class SceneCards(BaseModel):
@@ -532,6 +535,9 @@ class PromptCheck(BaseModel):
     # Would a viewer get THIS line's point from the clip alone? Low for claims, records, numbers or reasoning that no
     # picture shows ("the records were never published"): those belong on an explainer card, not in a Flow clip.
     point_visible: int             # 0-10
+    # Will the subject be clearly lit and easy to see? Low for night, deep-sea or dark scenes with no light on the
+    # subject, silhouettes, heavy shadow, "barely visible" (video #12: the darkest clips were near-silhouettes).
+    visibility: int                # 0-10
     unrelated_elements: list[str]
     misleading_elements: list[str]
     reason: str

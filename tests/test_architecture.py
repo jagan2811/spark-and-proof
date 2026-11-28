@@ -808,7 +808,7 @@ class VisualLLM:
             lines = [int(m) for m in re.findall(r"^Line (\d+) \[", prompt, re.M)]
             return PromptChecks(checks=[self.checks(i, prompt) if self.checks else PromptCheck(
                 line=i, subject_match=9, action_match=9, context_match=9, scientific_accuracy=9, visual_clarity=9,
-                overall_relevance=92, renderable=9, point_visible=9, unrelated_elements=[], misleading_elements=[],
+                overall_relevance=92, renderable=9, point_visible=9, visibility=9, unrelated_elements=[], misleading_elements=[],
                 reason="ok") for i in lines])
         if schema is ClipCheck:
             return self.clip
@@ -907,7 +907,7 @@ def test_a_low_relevance_score_is_refused_and_repairs_are_bounded(env, tmp_path)
 
     def weak(i, p):
         return PromptCheck(line=i, subject_match=5, action_match=6, context_match=6, scientific_accuracy=9, visual_clarity=8,
-                           overall_relevance=60, renderable=9, point_visible=9, unrelated_elements=["a generic office"],
+                           overall_relevance=60, renderable=9, point_visible=9, visibility=9, unrelated_elements=["a generic office"],
                            misleading_elements=[], reason="off")
     llm = VisualLLM([SceneCards(cards=[LAB])], checks=weak)
     plans = visual_plan.plan_prompts(cfg, llm, _ai_script(cfg), [3], tmp_path, "")
@@ -1265,7 +1265,7 @@ def test_a_point_no_clip_can_show_becomes_an_explainer_card_without_repairs(env,
 
     def abstract(i, p):
         return PromptCheck(line=i, subject_match=8, action_match=8, context_match=8, scientific_accuracy=9, visual_clarity=8,
-                           overall_relevance=86, renderable=8, point_visible=3, unrelated_elements=[], misleading_elements=[],
+                           overall_relevance=86, renderable=8, point_visible=3, visibility=9, unrelated_elements=[], misleading_elements=[],
                            reason="a tray of finds bags doesn't show that records were never published")
     llm = VisualLLM([SceneCards(cards=[LAB])], checks=abstract)
     plans = visual_plan.plan_prompts(cfg, llm, _ai_script(cfg), [3], tmp_path, "")
@@ -1297,7 +1297,7 @@ def test_a_prompt_a_video_model_cant_render_is_repaired_first(env, tmp_path):
 
     def check(i, p):
         return PromptCheck(line=i, subject_match=9, action_match=9, context_match=9, scientific_accuracy=9, visual_clarity=9,
-                           overall_relevance=92, renderable=next(scores), point_visible=9, unrelated_elements=[],
+                           overall_relevance=92, renderable=next(scores), point_visible=9, visibility=9, unrelated_elements=[],
                            misleading_elements=[], reason="r")
     llm = VisualLLM([SceneCards(cards=[LAB])], checks=check)
     plans = visual_plan.plan_prompts(cfg, llm, _ai_script(cfg), [3], tmp_path, "")
@@ -1356,7 +1356,7 @@ def test_a_filmable_line_with_a_middling_point_score_stays_a_flow_clip(env, tmp_
 
     def check(i, p):
         return PromptCheck(line=i, subject_match=9, action_match=9, context_match=9, scientific_accuracy=9, visual_clarity=9,
-                           overall_relevance=90, renderable=8, point_visible=score[i], unrelated_elements=[],
+                           overall_relevance=90, renderable=8, point_visible=score[i], visibility=9, unrelated_elements=[],
                            misleading_elements=[], reason="r")
     cards = SceneCards(cards=[LAB, LAB.model_copy(update={"line": 4})])
     plans = visual_plan.plan_prompts(cfg, VisualLLM([cards], checks=check), _ai_script(cfg), [3, 4], tmp_path, "")
@@ -1449,7 +1449,7 @@ def test_a_reused_prompt_is_judged_against_todays_minimums(env, tmp_path):
     cfg, _, _ = env
     script = _ai_script(cfg)
     check = PromptCheck(line=3, subject_match=8, action_match=8, context_match=8, scientific_accuracy=9,
-                        visual_clarity=8, overall_relevance=80, renderable=8, point_visible=8,
+                        visual_clarity=8, overall_relevance=80, renderable=8, point_visible=8, visibility=9,
                         unrelated_elements=[], misleading_elements=[], reason="close")
     for line, extra in ((3, []), (4, ["unrelated: a pasted ship"])):
         visual_plan.log(tmp_path, kind="prompt", line=line, attempt=3, card=LAB.model_dump() | {"line": line},
@@ -1608,7 +1608,7 @@ def test_hand_written_prompts_are_checked_and_repaired_before_any_clip_is_made(e
         block = re.search(rf"^Line {i} \[.*?(?=^Line \d+ \[|\Z)", asked, re.M | re.S)[0]
         low = "Everest" in block
         return PromptCheck(line=i, subject_match=2 if low else 9, action_match=9, context_match=9, scientific_accuracy=9,
-                           visual_clarity=9, overall_relevance=30 if low else 92, renderable=9, point_visible=9,
+                           visual_clarity=9, overall_relevance=30 if low else 92, renderable=9, point_visible=9, visibility=9,
                            unrelated_elements=[], misleading_elements=[], reason="r")
     repaired = _card_for(2, "Researchers in an AI lab", "read a printed research paper at a desk", env="an AI lab")
     llm = VisualLLM([SceneCards(cards=[repaired])], checks=check)
@@ -1696,3 +1696,51 @@ def test_a_clip_passed_before_the_record_existed_is_not_rechecked_on_upgrade(env
     assert visual_plan.check_new_clips(live, llm, _ai_script(cfg), d) == {} and not any(n == "ClipCheck" for n, _ in llm.prompts)
     saved = json.loads((d / "_review" / "clips_passed_for.json").read_text(encoding="utf-8"))
     assert saved[sha] == _ai_script(cfg).lines()[3].narration                              # today's wording is its baseline
+
+
+# ---------------------------------------------------------------- 2026-11-28: well-lit, clearly visible clips
+
+def test_every_prompt_asks_for_a_clearly_lit_subject(env, tmp_path):
+    """Video #12's clips had a median brightness of 61/255 and its darkest were near-silhouettes; the channel style
+    asked for "deep navy blue" and a darker lower-left."""
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    assert "darker" not in st.FLOW_STYLE and "clearly lit" in st.FLOW_STYLE and "never underexposed" in st.FLOW_STYLE
+    lit = LAB.model_copy(update={"lighting": "bright overhead lab lights on the researchers"})
+    llm = VisualLLM([SceneCards(cards=[lit])])
+    plans = visual_plan.plan_prompts(cfg, llm, _ai_script(cfg), [3], tmp_path, st.FLOW_STYLE)
+    assert "Lighting: bright overhead lab lights on the researchers." in plans[3]["prompt"]
+    asked = next(p for n, p in llm.prompts if n == "SceneCards")
+    assert "- lighting:" in asked and "never as a silhouette" in asked and "where the subject sits in the frame" in asked
+    assert "visibility (will the subject be clearly lit" in next(p for n, p in llm.prompts if n == "PromptChecks")
+
+
+def test_a_prompt_whose_subject_wont_be_visible_is_repaired(env, tmp_path):
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    scores = iter([3, 8])
+
+    def check(i, p):
+        return PromptCheck(line=i, subject_match=9, action_match=9, context_match=9, scientific_accuracy=9, visual_clarity=9,
+                           overall_relevance=92, renderable=9, point_visible=9, visibility=next(scores),
+                           unrelated_elements=[], misleading_elements=[], reason="r")
+    llm = VisualLLM([SceneCards(cards=[LAB])], checks=check)
+    plans = visual_plan.plan_prompts(cfg, llm, _ai_script(cfg), [3], tmp_path, "")
+    assert plans[3]["approved"] and plans[3]["attempts"] == 2
+    repair = [p for n, p in llm.prompts if n == "SceneCards"][1]
+    assert "won't be clearly visible (3/10)" in repair and "light it directly" in repair
+
+
+def test_a_clip_too_dark_to_see_is_rejected_by_measurement(env, tmp_path):
+    from ytauto.media_tools import ffmpeg
+    from ytauto.stages import visual_plan
+    cfg, _, _ = env
+    live = dataclasses.replace(cfg, dry_run=False)
+    d = _clip_dir(cfg, tmp_path)
+    ffmpeg("-f", "lavfi", "-i", "color=c=0x0c0c10:size=320x180:rate=24:duration=2", "-y", str(d / "ai_clips" / "line_003.mp4"))
+    bad = visual_plan.check_new_clips(live, VisualLLM([SceneCards(cards=[LAB])], clip=_clip(95)), _ai_script(cfg), d)
+    assert "too dark: brightness" in bad[3] and "(needs 25)" in bad[3]          # the reviewer liked it; the frames are black
+    row = [json.loads(x) for x in (d / "_review" / "visual_log.jsonl").read_text(encoding="utf-8").splitlines()][-1]
+    assert row["brightness"] < 25
+    lit = _clip_dir(cfg, tmp_path / "lit")                                         # the test pattern is bright
+    assert visual_plan.check_new_clips(live, VisualLLM([SceneCards(cards=[LAB])], clip=_clip(95)), _ai_script(cfg), lit) == {}

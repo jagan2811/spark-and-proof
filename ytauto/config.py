@@ -76,6 +76,7 @@ SETTING_LIMITS = [
     ("visuals", "max_prompt_repairs", 0, 5), ("visuals", "max_clip_attempts", 1, 10), ("visuals", "clip_frames", 2, 12),
     ("visuals", "min_renderable", 0, 10), ("visuals", "min_point_visible", 0, 10), ("visuals", "flow_pilot", 1, 200),
     ("visuals", "pilot_pass_share", 0, 1), ("visuals", "min_clip_relevance", 1, 100),
+    ("visuals", "min_visibility", 0, 10), ("visuals", "min_clip_brightness", 0, 255),
     ("review", "max_fallback_share", 0, 1), ("review", "max_card_share", 0, 1), ("review", "min_varied_pace", 0, 1),
     ("review", "max_slow_share", 0, 1), ("review", "pause_seconds", 0.1, 5), ("review", "pauses_per_minute", 0, 10),
     ("review", "min_audible_pauses", 0, 1), ("render", "max_shot_seconds", 1, 60), ("llm", "cli_timeout_minutes", 1, 120),

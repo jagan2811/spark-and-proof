@@ -1,5 +1,39 @@
 # Changelog
 
+## 2026-11-28: Flow prompts ask for a clearly lit subject, and dark clips are caught
+
+Some Flow clips were too dark to see. Measured on video #12's 72 clips, the median brightness was 61/255 (well-exposed
+video is usually around 100-130). The four darkest, under 25, were near-silhouettes with the submarine barely
+visible, and the clip check accepted them. The channel style asked for "deep navy blue" and a "darker" lower-left,
+and the render-risk list told the planner to say there was no light from above.
+
+- **`script.FLOW_STYLE` asks for bright, balanced lighting:** a clearly lit, fully visible subject, correct exposure,
+  realistic colours, open shadows and sharp focus. Navy and yellow appear only as accents. The lower-left stays
+  uncluttered for the on-screen label, which has its own dark glass, but no longer darker.
+- **Scene cards have a `lighting` field** (where the light comes from and how it falls on the subject). It goes into
+  the prompt after the required elements. A dark place (deep sea, night, a dim room) is planned with the subject lit
+  by its own lamps, a work light or a soft fill, and the darkness kept in the background, never a silhouette. Cards
+  planned before today have no lighting line, so their prompts carry only the style's.
+- **The planner also gives** the camera angle and where the subject sits in the frame, background details for the
+  setting, and the same look, setting and colours for a subject across neighbouring lines.
+- **The prompt check (Gate 1) scores `visibility` 0-10.** Under `visuals.min_visibility` (7), the prompt is repaired,
+  and the repair is told to light the subject. Prompts reused from earlier runs have no visibility score, so they
+  keep their earlier verdict.
+- **The clip check (Gate 2) measures brightness:** the mean of the frames taken across the clip. A clip under
+  `visuals.min_clip_brightness` (25) is rejected as too dark, whatever the reviewer says. The value is logged with
+  each clip check.
+- The render-risk line about dark water now says to name the light on the subject.
+- 3 tests added, 7 updated (the prompt check's new score).
+
+Script accuracy still comes first. The prompt check rejects on relevance, subject match and accuracy exactly as
+before; lighting is an extra condition, never a reason to change what a shot shows.
+
+| Default | Was | Now |
+|---|---|---|
+| Flow style lighting | "deep navy blue", lower-left "darker" | bright, balanced, subject clearly lit |
+| `visuals.min_visibility` | none | 7 |
+| `visuals.min_clip_brightness` | none | 25 |
+
 ## 2026-11-28: a passed clip is checked again when its line is reworded (AUD-45)
 
 Video #12's fact fixes reworded 25 lines after their Flow clips had passed the clip check. The check remembered a
