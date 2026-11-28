@@ -165,6 +165,13 @@ render:
   workers: 3                # shots rendered at once (ffmpeg already uses most cores; 3 measured best)
   parallax: false          # 3D motion on still photos (needs models/depth; see README). false = plain slow zoom
   max_shot_seconds: 5.0    # cut at least this often to keep the visual pace up
+  intro_fade: 0.3          # seconds the channel intro dips in from and out to black (0 = hard cuts)
+  cta:                     # the call to action: a silent Like / Comment / Subscribe badge in the lower right
+    enabled: true
+    mid_share: 0.35        # shown once at this share of the running time (start of a line); 0 = only over the outro
+    seconds: 5.0           # how long the mid-video badge stays
+    mid_title: "Enjoying the evidence?"
+    outro_title: "Tell us what you think"   # over the spoken outro, which asks viewers to subscribe
 
 upload:
   privacy: private         # upload private, then schedule with publish_at

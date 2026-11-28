@@ -37,7 +37,7 @@ video, **judge** = the script judge's score.
 
 | ID | Requirement | Check | From your feedback |
 |---|---|---|---|
-| P1 | 1920×1080; length within the channel's range (`niche.yaml` format: 10–18 min, target 14; intro and outro allowed for) and in sync with the voice | auto | Channel format |
+| P1 | 1920×1080; length within the channel's range (`niche.yaml` format: 7–12 min, target 9; intro and outro allowed for) and in sync with the voice | auto | Channel format |
 | P2 | No burned-in subtitles; captions ship separately as captions.srt | auto + vision | "Remove the subtitle… the text on video" |
 | P3 | Every shot shows what the narration is about (or a clear visual metaphor for it). A line with no footage of its own borrows footage from nearby lines of its section, the previous take, or general b-roll of the subject; at most 5% of shots may be such fallbacks that miss their line | vision | Off-topic clips (turtle, cathedral, lantern…) |
 | P4 | No product cut-outs, white or transparent backgrounds, or glitched/striped pictures | auto + vision | Fire-truck smear, white-background pump, striped hand pump |

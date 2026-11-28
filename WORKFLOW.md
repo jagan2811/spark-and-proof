@@ -105,6 +105,8 @@ The file is checked at startup; a wrong type or a value outside its range stops 
 | `analytics.min_views`, `min_impressions`, `ctr_floor`, `min_hours` | 100, 1000, 4.0, 48 | Below these the funnel diagnosis refuses to conclude (docs/ANALYTICS_FEEDBACK.md); `min_views` also gates the lessons log |
 | `analytics.lessons_entries`, `lessons_chars` | 10, 2000 | Whole lessons entries the writer and brief see, newest first |
 | `render.max_shot_seconds` | 5.0 | A cut at least this often |
+| `render.intro_fade` | 0.3 | Seconds the channel intro dips in from and out to black (0 = hard cuts) |
+| `render.cta` | on, 0.35, 5 s | The silent Like / Comment / Subscribe badge in the lower right: once at this share of the running time (at a line start) for this long, and over the spoken outro. `mid_share: 0` keeps only the outro one; `enabled: false` turns it off. Its two titles are editable |
 | `llm.cli_timeout_minutes` | 15 | A Claude Code call still running after this is an error |
 | `visuals.min_renderable`, `min_point_visible` | 6, 4 | Gate 1: a prompt a video model can't render goes back for repair; a line with nothing to film becomes an explainer card |
 | `visuals.min_clip_relevance` | 70 | The clip check's pass mark for a finished Flow clip (the prompt check uses `min_relevance`, 75) |

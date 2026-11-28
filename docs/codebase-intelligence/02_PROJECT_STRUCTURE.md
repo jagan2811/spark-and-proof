@@ -33,7 +33,8 @@ D:\Youtube_v2\
 │       ├── flow_credits.py  108 Flow credit ledger per video (budget 800), renumbered with the lines by realign
 │       ├── render.py    200     storyboard (≤5 s shots), per-shot clips in parallel, audio mix, final.mp4
 │       ├── parallax.py   89     optional depth-based 3D motion on stills (Depth Anything V2 ONNX)
-│       ├── intro.py      54     4-second channel intro (assets/intro.mp4) and its chime
+│       ├── intro.py      58     channel intro (assets/intro.mp4, used as is; built if missing)
+│       ├── cta.py       158     call-to-action badge (Like / Comment / Subscribe), drawn on the shot clips
 │       ├── qa.py         66     technical QA of final.mp4
 │       ├── evidence.py  510     measured evidence for the virality judges: frames, black/frozen, loudness, speech vs script/captions
 │       ├── review.py    334     footage review (contact sheets), final-frame review, thumbnail review, QUALITY_CHECKLIST items
@@ -62,7 +63,7 @@ D:\Youtube_v2\
 │   ├── research/video3_ai_math_proofs.md   hand-written dossier (historical)
 │   ├── run_lowvram.bat          ComfyUI launcher for docs/GTX_LAPTOP_SETUP.md
 │   └── *.md                     guides and dated reports (see CLAUDE.md doc map)
-├── assets/      fonts (Poppins, Material Icons), intro.mp4, music/ (README; licensed tracks + licenses.json, untracked)
+├── assets/      fonts (Poppins, Material Icons), intro.mp4 (built by branding/make_intro.py), intro_flow.mp4, music/ (README; licensed tracks + licenses.json, untracked)
 ├── branding/    make_branding.py (standalone banner/profile generator), PNGs, voice_samples/*.wav
 ├── .claude/     CLAUDE.md, settings.json (graphify hooks, ponytail plugin), skills/graphify/
 ├── requirements.txt, .env.example, .gitignore

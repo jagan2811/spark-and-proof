@@ -161,9 +161,9 @@ storytelling:
 
 # ---------------------------------------------------------------- format and narration
 format:
-  target_minutes: 14
-  min_minutes: 10
-  max_minutes: 18
+  target_minutes: 9            # 2026-11-28: viewers watch about 4 min of any length; was 14 (10-18)
+  min_minutes: 7
+  max_minutes: 12
   words_per_minute: 145        # Kokoro bm_george incl. pauses; the measured pace of recorded videos replaces it once known
   hook_target_seconds: 15
   hook_max_words: 40           # 15 s at 145 wpm is about 36 words
@@ -257,7 +257,7 @@ packaging:
   restrictions: [misleading_visuals, unsupported_claims, fake_urgency, exaggerated_promises, title_script_mismatch]
   note: "Title and thumbnail complement each other rather than repeat the same message; the finished script must deliver what they promise."
 
-# ---------------------------------------------------------------- Shorts (the flagship stays 12-18 min)
+# ---------------------------------------------------------------- Shorts (the flagship stays 7-12 min)
 shorts:
   enabled: true
   source: flagship_videos

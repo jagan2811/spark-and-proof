@@ -103,9 +103,33 @@ def settings_problems(settings: dict) -> list[str]:
     risks = ((settings or {}).get("visuals") or {}).get("render_risks")
     if risks is not None and (not isinstance(risks, list) or not all(isinstance(r, str) and r.strip() for r in risks)):
         out.append("visuals.render_risks must be a list of non-empty sentences")
+    out += cta_problems(((settings or {}).get("render") or {}).get("cta"))
+    fade = ((settings or {}).get("render") or {}).get("intro_fade")
+    if fade is not None and (isinstance(fade, bool) or not isinstance(fade, (int, float)) or not 0 <= fade <= 1.5):
+        out.append(f"render.intro_fade must be 0-1.5 seconds, got {fade!r}")
     u = (settings or {}).get("upload") or {}
     if u and u.get("privacy") not in ("private", "unlisted", "public"):
         out.append(f"upload.privacy must be private, unlisted or public, got {u.get('privacy')!r}")
+    return out
+
+
+def cta_problems(c) -> list[str]:
+    """render.cta: the call-to-action badge (stages/cta.py). Absent means the defaults."""
+    if c is None:
+        return []
+    if not isinstance(c, dict):
+        return ["render.cta must be a mapping"]
+    out = []
+    if "enabled" in c and not isinstance(c["enabled"], bool):
+        out.append("render.cta.enabled must be true or false")
+    for key, low, high in (("mid_share", 0, 0.9), ("seconds", 2, 15)):
+        v = c.get(key)
+        if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or not low <= v <= high):
+            out.append(f"render.cta.{key} must be {low}-{high}, got {v!r}")
+    for key in ("mid_title", "outro_title"):
+        v = c.get(key)
+        if v is not None and (not isinstance(v, str) or len(v) > 40):
+            out.append(f"render.cta.{key} must be text of at most 40 characters (\"\" for none)")
     return out
 
 

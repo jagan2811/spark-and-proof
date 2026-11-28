@@ -33,7 +33,7 @@ For AI coding sessions. Read [AI_CONTEXT.md](../../AI_CONTEXT.md) first (the map
 
 - **Brand**: always "Spark and Proof" (never "&"); first section "The Spark", last "The Proof"; outro line appended
   by code (`script._with_outro`); `niche.brand_problems` rejects wrong names.
-- **Format**: target 14 min, allowed 10-18 (QA adds -15 s/+30 s for intro/outro); Spark ≤ 40 words and must ask a
+- **Format**: target 9 min, allowed 7-12 (QA adds -15 s/+30 s for intro/outro); Spark ≤ 40 words and must ask a
   question; ≥ 3 sources; ≥ 4 sections; label ≤ 6 words; title ≤ 60 chars; thumbnail text ≤ 4-5 words.
 - **Script approval** (`scorer.approval`): no failed evaluation; no blocking issue (mandatory structure, critical
   facts, uncertainty wording, unpaid curiosity loops, weak opening, misleading packaging, `blocking_rules` length and

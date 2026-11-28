@@ -1744,3 +1744,68 @@ def test_a_clip_too_dark_to_see_is_rejected_by_measurement(env, tmp_path):
     assert row["brightness"] < 25
     lit = _clip_dir(cfg, tmp_path / "lit")                                         # the test pattern is bright
     assert visual_plan.check_new_clips(live, VisualLLM([SceneCards(cards=[LAB])], clip=_clip(95)), _ai_script(cfg), lit) == {}
+
+
+# ---------------------------------------------------------------- 2026-11-28: branded intro and call to action
+
+def _cta_shots():
+    """Lines 0-8, 3 s a shot, the channel intro after line 0, the outro (line 8) last."""
+    shots = [{"line": 0, "variant": 0, "duration": 3.0}, {"line": 0, "variant": 1, "duration": 3.0},
+             {"line": 0, "variant": 0, "duration": 8.0, "intro": True}]
+    shots += [{"line": n, "variant": 0, "duration": 3.0} for n in range(1, 9)]
+    return shots   # 38 s; the outro starts at 35 s
+
+
+def test_the_call_to_action_shows_mid_video_at_a_line_start_and_over_the_outro(env):
+    from ytauto.stages import cta
+    cfg, _, _ = env
+    cfg.settings["render"]["cta"] = {"enabled": True, "mid_share": 0.35, "seconds": 5.0}
+    wins = cta.windows(cfg, _cta_shots())
+    assert wins == [{"start": 14.5, "seconds": 5.0, "kind": "mid"},       # first line start at or after 13.3 s, +0.5 s
+                    {"start": 35.0, "seconds": 3.0, "kind": "outro"}]     # the whole spoken outro
+    cfg.settings["render"]["cta"]["mid_share"] = 0.1                       # 3.8 s falls in the intro: the next line
+    assert cta.windows(cfg, _cta_shots())[0]["start"] == 14.5
+    cfg.settings["render"]["cta"]["mid_share"] = 0.85                      # too late to finish before the outro
+    assert [w["kind"] for w in cta.windows(cfg, _cta_shots())] == ["outro"]
+    cfg.settings["render"]["cta"]["enabled"] = False
+    assert cta.windows(cfg, _cta_shots()) == []
+
+
+def test_the_call_to_action_is_drawn_on_the_clips_it_spans_without_changing_their_length(env, tmp_path):
+    from PIL import Image
+    from ytauto.media_tools import ffmpeg
+    from ytauto.stages import cta, render
+    cfg, _, _ = env
+    cfg.settings["render"].update(width=320, height=180, fps=10,
+                                  cta={"enabled": True, "mid_share": 0.4, "seconds": 2.0, "mid_title": "Enjoying it?"})
+    shots = [{"line": n, "variant": 0, "duration": 2.0} for n in range(5)]   # mid badge 4.5-6.5 s; outro 8-10 s
+    names = [f"clip_{i:03d}.mp4" for i in range(5)]
+    for n in names:
+        ffmpeg("-f", "lavfi", "-i", "color=c=0x204060:s=320x180:r=10:d=2", "-frames:v", "20", *render.CLIP_CODEC, n, cwd=tmp_path)
+    wins = cta.apply(cfg, shots, names, tmp_path, render.CLIP_CODEC)
+    assert [w["kind"] for w in wins] == ["mid", "outro"] and not list(tmp_path.glob("_cta_*"))
+
+    def frame(name, t):
+        ffmpeg("-ss", str(t), "-i", name, "-frames:v", "1", f"{name}_{t}.png", cwd=tmp_path)
+        with Image.open(tmp_path / f"{name}_{t}.png") as im:
+            return im.convert("RGB").getpixel((290, 150))   # inside the badge, lower right
+    plain = frame(names[0], 1.0)
+
+    def badge(px):   # re-encoding moves a colour by a level or two; the badge moves it by far more
+        return max(abs(a - b) for a, b in zip(px, plain)) > 12
+    assert badge(frame(names[2], 1.5)) and badge(frame(names[3], 0.2))   # the badge spans the cut at 6 s
+    assert not badge(frame(names[2], 0.2)) and not badge(frame(names[1], 1.0))   # before 4.5 s: nothing drawn
+    assert badge(frame(names[4], 1.5))                                     # over the outro
+    for n in names:   # every clip keeps its frame count, so the clips still join without re-encoding
+        out = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries",
+                              "stream=nb_read_frames", "-of", "csv=p=0", str(tmp_path / n)], capture_output=True, text=True)
+        assert out.stdout.strip() == "20"
+
+
+def test_call_to_action_and_intro_fade_settings_are_checked():
+    from ytauto.config import _load_yaml
+    shipped = _load_yaml("settings.yaml")
+    assert shipped["render"]["cta"]["enabled"] is True and settings_problems(shipped) == []
+    for bad in ({"mid_share": 2}, {"seconds": 0}, {"enabled": "yes"}, {"mid_title": "x" * 60}):
+        assert settings_problems({**shipped, "render": {**shipped["render"], "cta": bad}})
+    assert settings_problems({**shipped, "render": {**shipped["render"], "intro_fade": 5}})

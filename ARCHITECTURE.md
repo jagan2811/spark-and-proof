@@ -37,6 +37,7 @@ ideas ──► IDEA_PROPOSED ──you──► IDEA_APPROVED ──► researc
 | Script-aware AI visuals | `stages/visual_plan.py` | video context, scene cards, subject-first prompts, the prompt check and the clip check |
 | Visual assets | `stages/assets.py`, `stages/graphics.py` | stock search and vetting, Flow clips from `ai_clips/`, explainer cards, licence registry |
 | Rendering | `stages/render.py` | storyboard, per-shot clips (in parallel), audio mix and levelling |
+| Intro and call to action | `stages/intro.py`, `stages/cta.py` | the channel intro after the Spark (dips in and out over `render.intro_fade`); a silent Like / Comment / Subscribe badge drawn on the shot clips mid-video and over the outro (`render.cta`) |
 | Technical QA | `stages/qa.py`, `stages/evidence.py` | file, streams, duration, loudness, black and frozen frames, speech against captions |
 | Editorial review | `stages/review.py` | every planned shot and sampled final frames reviewed by Claude; the quality checklist |
 | Virality and gates | `stages/virality.py` | the pre-publish checklist, the eight mandatory gates |

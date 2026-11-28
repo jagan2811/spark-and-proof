@@ -1,5 +1,53 @@
 # Changelog
 
+## 2026-11-28: the intro blends in, and a call to action is added
+
+**The intro** (added to every video after the Spark since before this date, now the creator's own Flow animation)
+used to start and stop on hard cuts, with its sound starting at full level. It now dips in from and out to black over
+`render.intro_fade` (0.3 s), and its sound fades in over 0.1 s and out over 0.4 s (`intro.audio`). The narration
+waits for it as before, so it never talks over it.
+
+**A call to action** (new `stages/cta.py`): a silent badge in the channel's label style (dark glass, yellow edge,
+Like and Comment chips and a yellow Subscribe button) slides into the lower right twice: for 5 s at the first line
+start after 35% of the running time ("Enjoying the evidence?"), and over the spoken outro, which already asks viewers
+to subscribe ("Tell us what you think"). It has no sound and adds no time, so the narration and pacing are unchanged;
+the lower left stays free for the on-screen labels. It is drawn on the finished shot clips before they are joined,
+keeping each clip's codec and frame count, so the join still copies without re-encoding. Windows are recorded in
+`_review/cta.json`. Settings: `render.cta` (`enabled`, `mid_share`, `seconds`, `mid_title`, `outro_title`) and
+`render.intro_fade`, validated at startup (`config.cta_problems`). Undo: `render.cta.enabled: false` and
+`render.intro_fade: 0`. Tests: 3 added (`test_the_call_to_action_*`, `test_call_to_action_and_intro_fade_settings_are_checked`);
+`test_stock_clips_render_with_cards` covers shots without line numbers (no badge).
+
+## 2026-11-28: the creator's own channel intro, 4.5 s, matching the logo
+
+`assets/intro.mp4` is now a 4.5-second intro built from the creator's Google Flow clip of the logo animation: a
+golden four-pointed sparkle appears and a white rounded checkmark draws itself up to it, with two small sparkles, on
+a navy starfield (the profile picture's mark). Once it settles (2.6 s), "Spark and Proof" and "Science, explained with
+evidence." slide in to its right in the banner's fonts and colours. Its sound is the clip's own, levelled to the
+narration (about -23 LUFS; #12's narration measures -22.6). It still plays right after the Spark; the intro slot
+follows the file's length, so videos are about half a second longer than with the old 4-second card.
+
+Built by the new `branding/make_intro.py "<flow clip>"` (rerun it on any future Flow clip; `--settle`, `--length`):
+it trims the clip, places the text from the measured position of the drawing, levels the sound, moves an existing
+intro aside (never deleted) and saves the Flow source at render size as `assets/intro_flow.mp4`, whose presence makes
+the source record list the intro as a Flow clip (`provider: google_flow`). Swapping in the exact logo was tried and
+dropped: the Flow checkmark is narrower, and every swap (dissolve, flare) showed both. The intro shot's origin stays
+`graphic` (an animated symbol, not realistic footage); uploads are already marked as containing synthetic media.
+
+Kept: the creator's first, 8-second Flow intro (network lines resolving into an emblem; no name, and longer than the
+3-5 s that suits an intro) as `assets/intro_flow_8s_2026-11-28.mp4`, and the old generated card as
+`assets/intro_generated_2026-11-07.mp4`. Undo: move either back to `assets/intro.mp4`. No pipeline code changed for
+the intro itself.
+
+## 2026-11-28: videos aim for 9 minutes (7-12), not 14 (10-18)
+
+Viewers watched about 4 minutes of every video whatever its length: #1 (15:08) 4:06, #4 (12:49) 4:18, #10 (13:07)
+4:12. The extra minutes added little watch time and lowered the share watched (27-34%). `niche.yaml` `format`:
+`target_minutes` 14 to 9, `min_minutes` 10 to 7, `max_minutes` 18 to 12. The writer's word targets follow
+(1,015-1,740 words, aim 1,305 at 145 wpm) and the QA length check (P1) allows 7-12 minutes plus intro and outro.
+Scripts already written are not changed. Undo: set the three values back. `test_hook_matches_the_narration_pace`
+updated; QUALITY_CHECKLIST P1, 08_CONFIGURATION_GUIDE and 10_AI_PROJECT_CONTEXT updated.
+
 ## 2026-11-28: a daily scheduled run
 
 No `run` happened between 15 and 28 November (#12 was made with steps run by hand), so the analytics snapshots for
@@ -470,6 +518,7 @@ A backup of the code, config and database from before these changes is in `backu
 
 | Setting | Before | Now |
 |---|---|---|
+| `format.target_minutes`, `min_minutes`, `max_minutes` (niche.yaml) | 14, 10, 18 | 9, 7, 12 |
 | `scoring.improve_below` | 9 | 7 |
 | `scoring.max_total_rewrites` | (none) | 6 |
 | `scoring.criterion_minimums` | (none) | four criteria at 7 |

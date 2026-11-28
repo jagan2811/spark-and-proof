@@ -14,7 +14,7 @@ from .. import media_tools
 from ..config import Config
 from ..media_tools import ffmpeg, loudnorm_filter, measure_loudness
 from ..schemas import Script
-from . import parallax
+from . import cta, parallax
 
 MAX_SHOT_SECONDS = 5.0   # default; render.max_shot_seconds in settings.yaml (cut at least this often)
 # Photo and video clips must share codec settings and timescale so concat can copy them.
@@ -126,9 +126,10 @@ def _parallax_clip(cfg: Config, image: str, seconds: float, out: str, zoom: tupl
         raise RuntimeError(f"ffmpeg failed on {out}:\n{b''.join(err).decode(errors='replace')[-2000:]}")
 
 
-def _video_clip(cfg: Config, clip: dict, label: str | None, seconds: float, out: str, cwd: Path) -> None:
+def _video_clip(cfg: Config, clip: dict, label: str | None, seconds: float, out: str, cwd: Path, fade: float = 0.0) -> None:
     """A stock clip cut to the shot: cover-cropped, conformed to the render fps, label overlaid, no audio.
-    The last frame is held if the source runs short, so every shot is exactly its planned length."""
+    The last frame is held if the source runs short, so every shot is exactly its planned length. `fade` > 0 dips
+    the picture in from and out to black over that many seconds (the channel intro, so it doesn't jump-cut)."""
     r = cfg.settings["render"]
     w, h, frames = r["width"], r["height"], max(1, round(seconds * r["fps"]))
     bars = f"{clip['crop']}," if clip.get("crop") else ""   # black bars baked into the source
@@ -136,6 +137,8 @@ def _video_clip(cfg: Config, clip: dict, label: str | None, seconds: float, out:
     slow = f"setpts=PTS/{rate:.4f}," if rate < 0.999 else ""
     base = (f"[0:v]{bars}{slow}scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={r['fps']},setsar=1,"
             f"tpad=stop_mode=clone:stop_duration=5")
+    if fade > 0 and seconds > 2 * fade:
+        base += f",fade=t=in:st=0:d={fade:.3f},fade=t=out:st={seconds - fade:.3f}:d={fade:.3f}"
     ffmpeg("-ss", str(clip["start"]), "-i", clip["path"], *_label_input(cfg, label, seconds),
            "-filter_complex", _with_label(base, label, seconds), "-map", "[o]", "-an", "-frames:v", str(frames),
            *CLIP_CODEC, out, cwd=cwd)
@@ -183,7 +186,8 @@ def render(cfg: Config, shots: list[dict], out_dir: Path) -> Path:
         shot, name = shots[i], f"clip_{i:03d}.mp4"
         label = f"label_{i:03d}.png" if shot["label"] and (out_dir / f"label_{i:03d}.png").exists() else None
         if shot.get("clip"):
-            _video_clip(cfg, shot["clip"], label, shot["duration"], name, cwd=out_dir)
+            _video_clip(cfg, shot["clip"], label, shot["duration"], name, cwd=out_dir,
+                        fade=float(r.get("intro_fade", 0.3)) if shot.get("intro") else 0.0)
         else:
             # Photos and held frames get 3D motion; title cards and graphics are flat, so a plain zoom suits them.
             three_d = r.get("parallax", True) and parallax.available() and shot.get("origin") not in ("card", "graphic")
@@ -194,6 +198,9 @@ def render(cfg: Config, shots: list[dict], out_dir: Path) -> Path:
     # Shots are independent ffmpeg runs, so several go at once (render.workers); order is kept for the concat.
     with ThreadPoolExecutor(max_workers=max(1, int(r.get("workers", 4)))) as pool:
         names = list(pool.map(make, range(len(shots))))
+    # The call to action: a silent badge drawn over the clips it spans (render.cta), recorded for the review.
+    (out_dir / "_review").mkdir(exist_ok=True)
+    (out_dir / "_review" / "cta.json").write_text(json.dumps(cta.apply(cfg, shots, names, out_dir, CLIP_CODEC)), encoding="utf-8")
     (out_dir / "clips.txt").write_text("".join(f"file '{n}'\n" for n in names), encoding="utf-8")
     ffmpeg("-f", "concat", "-safe", "0", "-i", "clips.txt", "-c", "copy", "visuals.mp4", cwd=out_dir)
 
@@ -202,7 +209,7 @@ def render(cfg: Config, shots: list[dict], out_dir: Path) -> Path:
     # Gentle voice compression tames the peaks, so the linear loudness gain can reach the target.
     comp = "acompressor=threshold=-20dB:ratio=3:attack=5:release=120:makeup=4,alimiter=limit=0.8:level=false"
     music = _pick_music(cfg)
-    (out_dir / "_review").mkdir(exist_ok=True)   # which track went in, for the per-track licence check
+    # _review/music.json: which track went in, for the per-track licence check
     (out_dir / "_review" / "music.json").write_text(json.dumps(
         {"track": music.relative_to(cfg.music_dir).as_posix() if music else None, "gain_db": r["music_db_under_voice"]}), encoding="utf-8")
     if music:

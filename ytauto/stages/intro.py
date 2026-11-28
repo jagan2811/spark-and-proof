@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from ..config import ROOT, Config
-from ..media_tools import ffmpeg, probe
+from ..media_tools import duration, ffmpeg, probe
 from .assets import ACCENT, LABEL_FONT
 
 SECONDS = 4.0
@@ -49,6 +49,10 @@ def ensure(cfg: Config) -> Path:
 
 
 def audio(cfg: Config, like: Path, out: Path) -> None:
-    """The intro's sound as a voice part: same format as `like`, so the parts join cleanly."""
+    """The intro's sound as a voice part: same format as `like`, so the parts join cleanly. A short fade at each
+    end, so a supplied intro with sound from its first frame doesn't click in after the Spark or cut off sharply."""
     a = next(s for s in probe(like)["streams"] if s["codec_type"] == "audio")
-    ffmpeg("-i", str(ensure(cfg)), "-vn", "-ar", str(a["sample_rate"]), "-ac", str(a["channels"]), "-c:a", "libmp3lame", str(out))
+    clip = ensure(cfg)
+    fade_out = max(0.0, duration(clip) - 0.4)
+    ffmpeg("-i", str(clip), "-vn", "-af", f"afade=t=in:d=0.1,afade=t=out:st={fade_out:.3f}:d=0.4",
+           "-ar", str(a["sample_rate"]), "-ac", str(a["channels"]), "-c:a", "libmp3lame", str(out))

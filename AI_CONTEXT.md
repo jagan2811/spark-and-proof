@@ -35,7 +35,7 @@ upload; then collects analytics. Humans run `approve <id>` to pass checkpoints. 
 | Script writing / scoring / rewrite loop | `stages/script.py`, `stages/scorer.py`, `config/style_guide.md`, `config/scoring_rubric.yaml` |
 | Narration, captions | `stages/voice.py`, `stages/captions.py` |
 | Footage (stock, graphics, AI clips) | `stages/assets.py`, `stages/graphics.py`, `stages/visual_plan.py`, `stages/realign.py` |
-| Render, QA | `stages/render.py`, `stages/parallax.py`, `stages/intro.py`, `stages/qa.py`, `ytauto/media_tools.py` |
+| Render, QA | `stages/render.py`, `stages/parallax.py`, `stages/intro.py`, `stages/cta.py`, `stages/qa.py`, `ytauto/media_tools.py` |
 | Quality checklist, virality score, gates | `stages/review.py`, `stages/virality.py`, `stages/evidence.py`, `stages/licensing.py`, `docs/*_CHECKLIST.md` |
 | Titles, thumbnails, description, Short | `stages/title_plan.py`, `stages/thumbnail_plan.py`, `stages/metadata.py`, `stages/shorts.py` |
 | Upload | `stages/upload.py`, `ytauto/youtube_auth.py`, `ytauto/quota.py` (YouTube quota waits) |
