@@ -97,13 +97,18 @@ python -m ytauto run                        # advance everything (schedule every
 python -m ytauto report                     # weekly: performance and rubric calibration
 ```
 
-To schedule it on Windows (every 30 minutes):
+To schedule it on Windows, the Windows scheduled task `ytauto-daily` runs `daily_run.bat` (in the repo root) every day
+at 11:00 (IST). A run missed while the PC was off starts as soon as it's back on. The batch file changes to the repo folder
+and appends everything the run prints to `db\run_log.txt`. A daily run is what saves the analytics snapshots on time
+(6 h, 24 h, 48 h, 7 days, 28 days after publishing). It never skips a checkpoint: anything waiting for your `approve`
+stays waiting. To create the task again (PowerShell):
 
-```bash
-schtasks /Create /SC MINUTE /MO 30 /TN ytauto-run /TR "D:\Youtube\.venv\Scripts\python.exe -m ytauto run" /F
+```powershell
+Register-ScheduledTask -TaskName ytauto-daily -Action (New-ScheduledTaskAction -Execute "D:\Youtube_v2\daily_run.bat" -WorkingDirectory "D:\Youtube_v2") -Trigger (New-ScheduledTaskTrigger -Daily -At 11:00) -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew)
 ```
 
-The scheduled task needs `D:\Youtube` as its working directory. Wrap the command in a `.bat` file that runs `cd /d D:\Youtube` first.
+Remove it with `Unregister-ScheduledTask -TaskName ytauto-daily`. Claude steps in a scheduled run use the Claude Code
+CLI's own sign-in (`claude auth login`), not the desktop app's.
 
 ## Tuning
 

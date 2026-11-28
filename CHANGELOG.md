@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-11-28: a daily scheduled run
+
+No `run` happened between 15 and 28 November (#12 was made with steps run by hand), so the analytics snapshots for
+#6 (7 days), #10 (all four) and #12 were never saved, and the writer learned nothing from them. A Windows scheduled
+task `ytauto-daily` now runs `daily_run.bat` (new, repo root) at 11:00 IST every day, or as soon as the PC is back on
+after a missed time; output goes to `db\run_log.txt`. No code changed; checkpoints still wait for `approve`. Undo:
+`Unregister-ScheduledTask -TaskName ytauto-daily`. README's scheduling section is updated (it described a 30-minute
+task for the old `D:\Youtube` checkout).
+
+Also found: a `run` started from inside a Claude desktop session inherits that session's Claude settings and can
+fail to sign in ("OAuth session expired"); the scheduled task and an ordinary terminal use the Claude Code CLI's own
+sign-in.
+
 ## 2026-11-28: Flow prompts ask for a clearly lit subject, and dark clips are caught
 
 Some Flow clips were too dark to see. Measured on video #12's 72 clips, the median brightness was 61/255 (well-exposed
