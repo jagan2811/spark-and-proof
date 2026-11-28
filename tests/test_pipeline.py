@@ -1057,7 +1057,7 @@ def _problems(text):
 def test_checklist_has_stable_ids_tags_and_a_check_per_gate():
     c = virality.load_checklist()
     assert [x["cat"] for x in c["categories"]] == list("ABCDEFG") and sum(x["max"] for x in c["categories"]) == 100
-    assert sum(len(x["items"]) for x in c["categories"]) == 56 and [g["id"] for g in c["gates"]] == list(virality.GATES)
+    assert sum(len(x["items"]) for x in c["categories"]) == 57 and [g["id"] for g in c["gates"]] == list(virality.GATES)
     item = {i["id"]: i for x in c["categories"] for i in x["items"]}
     assert item["F3"]["na"] == "no music" and item["F6"]["after_render"] and item["B7"]["critical"]
     assert not item["C1"]["na"] and "_(" not in item["F5"]["text"]
@@ -1148,11 +1148,11 @@ def test_score_all_pass_all_fail_and_mixed(env, tmp_path):
     best = _score(cfg, tmp_path, VirLLM([_review("pass")]))
     assert best["score"] == 100 and best["status"] == "SCORED" and not best["errors"]
     assert {i["id"]: i["status"] for i in best["items"]}["F3"] == "NA"          # no music: decided in code
-    assert len(best["items"]) == 56                                           # every item is reported
+    assert len(best["items"]) == 57                                           # every item is reported
     assert _score(cfg, tmp_path, VirLLM([_review("fail")]))["score"] == 0
     mixed = _score(cfg, tmp_path, VirLLM([_review("pass", C1="fail")]))
     c = next(x for x in mixed["categories"] if x["cat"] == "C")
-    assert c["points"] == round(15 * 6 / 7, 1) and c["failed"] == 1 and mixed["score"] == round(100 - 15 / 7, 1)
+    assert c["points"] == round(15 * 7 / 8, 1) and c["failed"] == 1 and mixed["score"] == round(100 - 15 / 8, 1)   # C has 8 items
     assert sum(x["points"] for x in mixed["categories"]) == pytest.approx(mixed["score"], abs=0.05)
     assert virality.revision_fixes(mixed)[0].startswith(next(i["text"] for i in _items() if i["id"] == "C1"))
     assert virality.packaging_fixes(_score(cfg, tmp_path, VirLLM([_review("pass", B1="fail")])))

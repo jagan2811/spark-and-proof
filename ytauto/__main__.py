@@ -66,6 +66,7 @@ def main() -> None:
     pc = sub.add_parser("prompts", help="check hand-written Flow prompts against the script before making the clips")
     pc.add_argument("id", type=int)
     pc.add_argument("--file", required=True, help="prompt file: '## Line 01' (counted from 1) or '## line_000.mp4' headings")
+    sub.add_parser("playlists", help="add videos already on YouTube to their pillar's playlist (upload.playlists)")
     sub.add_parser("diagnose", help="funnel diagnosis of every published video from its latest analytics")
     cl = sub.add_parser("calls", help="Claude calls from llm_times.jsonl by video and stage: count, minutes, cost")
     cl.add_argument("--video", type=int, help="only this video")
@@ -92,7 +93,7 @@ def main() -> None:
 
 # Commands that write to a video's row or files (they wait for a running `run`).
 WRITES = {"approve", "reject", "improve", "rebrief", "research", "title", "retry", "virality", "studio",
-          "performance", "credits", "prompts"}
+          "performance", "credits", "prompts", "playlists"}
 
 
 def _dispatch(args: argparse.Namespace, cfg, db: DB) -> None:
@@ -244,6 +245,8 @@ def _dispatch(args: argparse.Namespace, cfg, db: DB) -> None:
         print(flow_credits.report(d))
     elif args.cmd == "prompts":
         _check_prompts(args, cfg, db)
+    elif args.cmd == "playlists":
+        _playlists(cfg, db)
     elif args.cmd == "calls":
         from .llm import call_summary
         print(call_summary(args.video))
@@ -267,6 +270,28 @@ def _dispatch(args: argparse.Namespace, cfg, db: DB) -> None:
         from .youtube_auth import credentials
         credentials(interactive=True)
         print("YouTube authorised; token saved to config/token.json")
+
+def _playlists(cfg, db: DB) -> None:
+    """`playlists`: each uploaded video not yet in its pillar's playlist is added (new uploads are added by the upload
+    itself). Recorded in metadata["upload"]["playlist"], so running it again adds nothing twice."""
+    from .db import UPLOADED
+    from .stages import upload
+    todo = [v for v in db.by_status(*UPLOADED) if v.get("youtube_id") and not ((v.get("metadata") or {}).get("upload") or {}).get("playlist")]
+    if cfg.dry_run:
+        for v in todo:
+            print(f"#{v['id']} would go into {(cfg.niche['pillars'].get(v.get('pillar') or '') or {}).get('label', 'no playlist (no pillar)')}")
+        return
+    from .youtube_auth import youtube
+    yt = youtube()
+    for v in todo:
+        if not (pid := upload.add_to_playlist(cfg, yt, v, v["youtube_id"])):
+            print(f"#{v['id']}: no playlist (playlists off, or no pillar)")
+            continue
+        meta = v.get("metadata") or {}
+        db.update(v["id"], metadata=meta | {"upload": (meta.get("upload") or {}) | {"playlist": pid}})
+        db.note(v["id"], f"added to the {cfg.niche['pillars'][v['pillar']]['label']} playlist ({pid})")
+        print(f"#{v['id']} added to {cfg.niche['pillars'][v['pillar']]['label']}")
+
 
 def _check_prompts(args: argparse.Namespace, cfg, db: DB) -> None:
     """`prompts <id> --file F`: Gate 1 for a prompt file written outside the pipeline. Writes

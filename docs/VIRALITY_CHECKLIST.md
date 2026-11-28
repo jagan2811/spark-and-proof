@@ -71,6 +71,7 @@
 - [ ] **C5** Opening avoids unnecessary greetings and introductions.
 - [ ] **C6** Opening does not reveal the entire story too early.
 - [ ] **C7** First 30 seconds establish a compelling promise that the video fulfills.
+- [ ] **C8** Opening starts on the conflict or surprise, not on background or on what is missing, and no question in the first 30 seconds is left hanging without a concrete answer or promise right after it.
 
 ### D. Narration and storytelling — 20 points
 

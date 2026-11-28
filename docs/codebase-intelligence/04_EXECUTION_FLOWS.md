@@ -275,10 +275,12 @@ sequenceDiagram
     U->>P: record(thumbnail=True)
     U->>YT: captions.insert
     U->>P: record(captions=True)
+    U->>YT: playlists.list / playlists.insert (once per pillar, db/youtube_playlists.json), playlistItems.insert
+    U->>P: record(playlist=id)
     P->>DB: set_status(SCHEDULED)
     opt Short exists
         P->>U: upload_short (guard again)
-        U->>YT: videos.insert (Short)
+        U->>YT: videos.insert (Short, publishAt = video + short_delay_days)
         P->>DB: update(metadata.short.youtube_id) / note failure
     end
 ```

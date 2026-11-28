@@ -44,6 +44,8 @@ def plan(cfg: Config, llm: LLM, script: Script, timings: dict) -> ShortPlan:
     prompt = (
         "Pick the best moment of this video for a YouTube Short: consecutive lines lasting 30-55 seconds that make "
         "sense with no other context, open with something surprising and end on a payoff or an open question. "
+        "The first line is heard in the first second, so it must hook on its own: a surprising claim, number or "
+        "question, never a setup or background line. "
         f"Channel principles for Shorts: {', '.join(cfg.niche['shorts'].get('principles', []))}: one question, one main "
         "discovery, standalone value, and never cut away context that changes what a scientific claim means. "
         "Give start_line, end_line and a title of at most 60 characters: curious, not misleading, no hashtags.\n\n"

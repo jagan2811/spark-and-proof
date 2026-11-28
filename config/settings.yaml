@@ -177,6 +177,10 @@ upload:
   privacy: private         # upload private, then schedule with publish_at
   category_id: "27"        # Education (28 = Science & Technology)
   publish_hour_utc: 15
+  publish_weekday: saturday  # one video a week in a steady slot (monday..sunday; "" = the next free day)
+  min_days_between: 6        # days at least between two main videos
+  short_delay_days: 3        # the Short goes out this many days after its video, between main videos (0 = together)
+  playlists: true            # add each upload to its pillar's playlist ("How It Works", ...), created if missing
   contains_synthetic_media: true   # set false only if no realistic AI visuals are used
   made_for_kids: false
 

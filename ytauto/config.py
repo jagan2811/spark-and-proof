@@ -63,6 +63,7 @@ def rubric_problems(rubric: dict) -> list[str]:
 # fine (the code has a default); a present one of the wrong type or outside its range stops the program at startup,
 # because a silently wrong limit is how a loop runs for ever or a gate lets everything through.
 SETTING_LIMITS = [
+    ("upload", "min_days_between", 0, 30), ("upload", "short_delay_days", 0, 6),
     ("scoring", "script_threshold", 1, 100), ("scoring", "max_attempts", 0, 10), ("scoring", "max_total_rewrites", 0, 50),
     ("scoring", "min_gain", 0, 100), ("scoring", "patience", 1, 10), ("scoring", "regression", 0, 10),
     ("scoring", "improve_below", 0, 10), ("scoring", "polish_rounds", 0, 5), ("scoring", "judge_runs", 1, 9),
@@ -108,6 +109,11 @@ def settings_problems(settings: dict) -> list[str]:
     if fade is not None and (isinstance(fade, bool) or not isinstance(fade, (int, float)) or not 0 <= fade <= 1.5):
         out.append(f"render.intro_fade must be 0-1.5 seconds, got {fade!r}")
     u = (settings or {}).get("upload") or {}
+    days = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    if u.get("publish_weekday") and str(u["publish_weekday"]).lower() not in days:
+        out.append(f"upload.publish_weekday must be a day of the week or \"\", got {u['publish_weekday']!r}")
+    if "playlists" in u and not isinstance(u["playlists"], bool):
+        out.append("upload.playlists must be true or false")
     if u and u.get("privacy") not in ("private", "unlisted", "public"):
         out.append(f"upload.privacy must be private, unlisted or public, got {u.get('privacy')!r}")
     return out

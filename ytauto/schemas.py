@@ -94,6 +94,7 @@ class VideoMetadata(BaseModel):
     tags: list[str]
     thumbnail_texts: list[str]  # 3 variants, 3-5 words each
     thumbnail_query: str = ""   # stock photo search for the thumbnail background, e.g. "Burj Khalifa"
+    pinned_comment: str = ""    # for you to post and pin: ends in one specific question viewers can argue about
 
 
 class Claim(BaseModel):

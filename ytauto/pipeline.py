@@ -340,7 +340,8 @@ def publish(cfg: Config, db: DB, video: dict) -> None:
             db.note(video["id"], f"uploaded {step['video_id']} (thumbnail and captions next)")
 
     try:
-        vid, publish_at = upload.upload(cfg, video, cfg.video_dir(video["id"]), record)
+        taken = [v["publish_at"] for v in db.by_status(*UPLOADED) if v["id"] != video["id"]]
+        vid, publish_at = upload.upload(cfg, video, cfg.video_dir(video["id"]), record, taken)
     except publishing.PublishBlocked as e:
         db.set_status(video["id"], Status.READY_FOR_REVIEW, f"{str(e)[:400]} -> rescore (python -m ytauto virality "
                       f"{video['id']}) and approve again once it passes")
@@ -368,14 +369,15 @@ def upload_pending_short(cfg: Config, db: DB, video: dict) -> str:
     return short_id
 
 
-def short_state(video: dict, now: datetime | None = None) -> str:
-    """"retry" for a Short that failed to upload and can still go out with its video, "too_late" once the video is
-    about to publish (YouTube can't schedule into the past), "" when there is nothing to do."""
+def short_state(video: dict, now: datetime | None = None, delay_days: float = 0) -> str:
+    """"retry" for a Short that failed to upload and can still go out on time, "too_late" once its slot (the video's
+    publish time plus upload.short_delay_days, `delay_days`) is about to pass (YouTube can't schedule into the past),
+    "" when there is nothing to do."""
     short = (video.get("metadata") or {}).get("short") or {}
     if not short or short.get("youtube_id") or short.get("not_uploaded") or not video.get("youtube_id"):
         return ""
     when = datetime.fromisoformat(str(video.get("publish_at") or "").replace("Z", "+00:00")) if video.get("publish_at") else None
-    if when is None or when - (now or datetime.now(timezone.utc)) < SHORT_CUTOFF:
+    if when is None or when + timedelta(days=delay_days) - (now or datetime.now(timezone.utc)) < SHORT_CUTOFF:
         return "too_late"
     return "retry"
 
@@ -391,11 +393,17 @@ def _script_message(v: dict) -> str:
 
 
 def _final_message(cfg: Config, v: dict) -> str:
-    meta = v["metadata"]
+    """The final checkpoint's message, with what to do in YouTube Studio after the upload (the API can't): the
+    thumbnails for Test & compare, the comment to pin, the end screen."""
+    meta, d = v["metadata"], cfg.video_dir(v["id"])
+    thumbs = ", ".join(str(d / t) for t in meta.get("thumbnails") or [])
+    pin = f"\nComment to post and pin once it is public: {meta['pinned_comment']}" if meta.get("pinned_comment") else ""
     return (f"Video #{v['id']} ready for final review\n{meta['titles'][0]}\n"
-            f"File: {cfg.video_dir(v['id']) / 'final.mp4'}\n"
+            f"File: {d / 'final.mp4'}\n"
             f"Title options: {len(meta['titles'])}, thumbnails: {len(meta['thumbnails'])}\n"
-            f"Approve (optionally --title N --thumb N): python -m ytauto approve {v['id']}")
+            f"Approve (optionally --title N --thumb N): python -m ytauto approve {v['id']}\n"
+            f"After the upload, in YouTube Studio: Test & compare with {thumbs or 'the thumbnails'}; an end screen "
+            f"(Subscribe + best for viewer) over the last 20 s.{pin}")
 
 
 @contextlib.contextmanager
@@ -491,7 +499,7 @@ def run_once(cfg: Config, db: DB, llm: LLM, log: Callable[[str], None] = print) 
     # Shorts that failed to upload with their video: tried again (paused like any stage after repeated failures)
     # while the video is still scheduled; after that, you are told once to upload short.mp4 yourself.
     for v in db.by_status(*UPLOADED):
-        if (state := short_state(v)) == "retry":
+        if (state := short_state(v, delay_days=cfg.settings["upload"].get("short_delay_days") or 0)) == "retry":
             attempt(v, "short", lambda v=v: log(f"#{v['id']} Short uploaded {upload_pending_short(cfg, db, v)}"), youtube=True)
         elif state == "too_late":
             db.update(v["id"], metadata=v["metadata"] | {"short": v["metadata"]["short"] | {"not_uploaded": True}})

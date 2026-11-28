@@ -27,7 +27,10 @@ def generate(cfg: Config, llm: LLM, script: Script, chapters: list[tuple[str, st
         "- thumbnail_texts: 3 variants, 3-5 words each, readable at phone size. Each must agree with what the video "
         "concludes: never claim something the video goes on to refute.\n"
         "- thumbnail_query: a 1-3 word stock photo search for the thumbnail background: the video's most "
-        "recognisable, photographable subject (e.g. 'Burj Khalifa', 'submarine', 'honeybee').\n\n"
+        "recognisable, photographable subject (e.g. 'Burj Khalifa', 'submarine', 'honeybee').\n"
+        "- pinned_comment: a comment the channel will pin under the video, at most 300 characters: one line of thanks "
+        "or a short extra fact from the script, then ONE specific question viewers can argue about from their own view "
+        "(e.g. which explanation they find most convincing and why). No 'like and subscribe', no links, no emoji.\n\n"
         + ("Reviewer feedback on the last title and thumbnail, address all of it:\n"
            + "\n".join(f"- {f}" for f in feedback) + "\n\n" if feedback else "")
         + ("Do not reuse these rejected thumbnail texts:\n" + "\n".join(f"- {a}" for a in avoid) + "\n\n" if avoid else "")
@@ -54,7 +57,8 @@ def generate(cfg: Config, llm: LLM, script: Script, chapters: list[tuple[str, st
     meta.thumbnail_texts = [t for t in meta.thumbnail_texts if not niche.red_lines(t)] or meta.thumbnail_texts[:0]
     return {"titles": clean[:5] or [script.title[:60]],
             "description": assemble_description(head, script.sources, credits), "tags": meta.tags[:15],
-            "thumbnail_texts": meta.thumbnail_texts[:3], "thumbnail_query": meta.thumbnail_query}
+            "thumbnail_texts": meta.thumbnail_texts[:3], "thumbnail_query": meta.thumbnail_query,
+            "pinned_comment": meta.pinned_comment.strip()[:500] if not niche.red_lines(meta.pinned_comment) else ""}
 
 
 DESCRIPTION_LIMIT = 4900   # YouTube's limit is 5,000 characters

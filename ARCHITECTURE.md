@@ -42,7 +42,7 @@ ideas ──► IDEA_PROPOSED ──you──► IDEA_APPROVED ──► researc
 | Editorial review | `stages/review.py` | every planned shot and sampled final frames reviewed by Claude; the quality checklist |
 | Virality and gates | `stages/virality.py` | the pre-publish checklist, the eight mandatory gates |
 | Publishing rule | `publishing.py` | the one decision function, the approval fingerprint, the render record |
-| Upload | `stages/upload.py` | video, thumbnail, captions, Short; resumable step by step |
+| Upload | `stages/upload.py` | the weekly slot, video, thumbnail, captions, pillar playlist, Short (days later); resumable step by step |
 | Analytics | `stages/analytics.py` | snapshots at 6h, 24h, 48h, 7d, 28d (`analytics.SNAPSHOTS`); funnel diagnosis; lessons for the writer |
 | Claude access | `llm.py` | one `parse` call with a schema; Claude Code CLI or API; call log |
 
@@ -194,8 +194,10 @@ what depends on it.
 3. the render record (`_review/render.json`) says the render finished and was made from the current script;
 4. you approved this exact content (render, captions, title, thumbnail, description, tags, Short, settings).
 
-The upload is three recorded steps (video, thumbnail, captions). The YouTube id is saved the moment the video is up,
-so a later failure can never cause a second upload.
+The upload is four recorded steps (video, thumbnail, captions, pillar playlist). The YouTube id is saved the moment
+the video is up, so a later failure can never cause a second upload. The publish time is the next weekly slot
+(`upload.publish_weekday`, at least `upload.min_days_between` days after the latest scheduled or published video), and
+the Short is scheduled `upload.short_delay_days` after its video, so something new goes out between main videos.
 
 ## Failure handling
 

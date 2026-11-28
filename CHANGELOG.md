@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-11-28: reach: a weekly slot, Shorts between videos, playlists, a comment to pin, a stricter opening check
+
+From the channel's numbers (2.6% click rate, half the viewers gone by 90 s, five videos at uneven intervals, search
+1-14 views a video), what the pipeline can do itself:
+
+- **A steady weekly slot.** `upload.next_publish_time` picks `upload.publish_weekday` (saturday) at `publish_hour_utc`
+  (15:00 UTC, 20:30 IST), at least `upload.min_days_between` (6) days after the latest scheduled or published video.
+  Before: the next day.
+- **Shorts between main videos.** A Short is scheduled `upload.short_delay_days` (3) after its video
+  (`upload.short_publish_time`); a failed Short is retried until its own slot (`pipeline.short_state(delay_days=)`).
+  The Shorts planner now requires a first line that hooks on its own in the first second.
+- **Playlists by pillar.** The upload adds each video to its pillar's playlist ("How It Works", "Science
+  Breakthroughs", "Space & Earth", "AI & Future"), created public if the channel has none with that title, remembered in
+  `youtube_playlists.json` beside the database; a fourth resumable upload step (`metadata.upload.playlist`).
+  `upload.playlists` turns it off. New command `playlists` adds videos already on YouTube.
+- **A comment to pin.** The metadata step writes `pinned_comment`: a short line ending in one specific question
+  viewers can argue about (#10's lessons). The API can't pin comments, so the final checkpoint's message gives it to
+  you with the thumbnail variants for Studio's Test & compare and the end-screen reminder.
+- **A stricter opening check.** `docs/VIRALITY_CHECKLIST.md` gains **C8**: the opening starts on the conflict or
+  surprise, not background or what is missing, and no early question hangs without an answer (#10's 7-day lessons:
+  the steepest drops were on exactly those lines). Section C now has 8 items; the checklist version changes.
+
+Not automatable through the API, so left to you in YouTube Studio: Test & compare, end screens, pinning, Studio's
+impressions and CTR (`studio <id>`), replying to comments, sharing in communities. Tests: 6 added; 3 updated
+(checklist item count and section C points; two Short tests now set `short_delay_days: 0`). Undo: the four
+`upload.*` settings (`publish_weekday: ""`, `min_days_between: 0`, `short_delay_days: 0`, `playlists: false`) and
+remove C8.
+
 ## 2026-11-28: the intro blends in, and a call to action is added
 
 **The intro** (added to every video after the Spark since before this date, now the creator's own Flow animation)
@@ -518,6 +546,7 @@ A backup of the code, config and database from before these changes is in `backu
 
 | Setting | Before | Now |
 |---|---|---|
+| `upload.publish_weekday`, `min_days_between`, `short_delay_days`, `playlists` | (next day), 0, 0, off | saturday, 6, 3, true |
 | `format.target_minutes`, `min_minutes`, `max_minutes` (niche.yaml) | 14, 10, 18 | 9, 7, 12 |
 | `scoring.improve_below` | 9 | 7 |
 | `scoring.max_total_rewrites` | (none) | 6 |

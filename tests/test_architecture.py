@@ -1809,3 +1809,95 @@ def test_call_to_action_and_intro_fade_settings_are_checked():
     for bad in ({"mid_share": 2}, {"seconds": 0}, {"enabled": "yes"}, {"mid_title": "x" * 60}):
         assert settings_problems({**shipped, "render": {**shipped["render"], "cta": bad}})
     assert settings_problems({**shipped, "render": {**shipped["render"], "intro_fade": 5}})
+
+
+# ---------------------------------------------------------------- 2026-11-28: reach: weekly slot, Shorts between, playlists
+
+def test_videos_go_out_in_a_steady_weekly_slot(env):
+    from datetime import datetime, timezone
+    from ytauto.stages import upload
+    cfg, _, _ = env
+    cfg.settings["upload"].update(publish_hour_utc=15, publish_weekday="saturday", min_days_between=6)
+    thu = datetime(2026, 11, 26, 9, tzinfo=timezone.utc)                       # a Thursday
+    assert upload.next_publish_time(cfg, [], thu) == "2026-11-28T15:00:00Z"   # the coming Saturday
+    assert upload.next_publish_time(cfg, ["2026-11-28T15:00:00Z"], thu) == "2026-12-05T15:00:00Z"   # that one is taken
+    assert upload.next_publish_time(cfg, ["2026-11-25T15:00:00Z", "2026-11-01T15:00:00Z"], thu) == "2026-12-05T15:00:00Z"
+    cfg.settings["upload"].update(publish_weekday="", min_days_between=0)
+    assert upload.next_publish_time(cfg, ["2026-11-28T15:00:00Z"], thu) == "2026-11-26T15:00:00Z"   # the old rule
+
+
+def test_a_short_goes_out_between_main_videos(env):
+    from datetime import datetime, timezone
+    from ytauto.stages import upload
+    cfg, _, _ = env
+    cfg.settings["upload"]["short_delay_days"] = 3
+    assert upload.short_publish_time(cfg, "2026-11-28T15:00:00Z") == "2026-12-01T15:00:00Z"
+    v = {"youtube_id": "yt1", "publish_at": "2026-11-28T15:00:00Z", "metadata": {"short": {"file": "short.mp4"}}}
+    after = datetime(2026, 11, 29, 12, tzinfo=timezone.utc)                    # the video is out, the Short isn't yet
+    assert pipeline.short_state(v, after) == "too_late" and pipeline.short_state(v, after, delay_days=3) == "retry"
+
+
+class PlaylistYouTube(FakeYouTube):
+    def __init__(self, existing=()):
+        super().__init__()
+        self.existing, self.bodies = list(existing), []
+
+    def playlists(self):
+        outer = self
+        return type("P", (), {"list": lambda s, **k: outer._call("playlists.list", {"items": outer.existing}),
+                              "insert": lambda s, **k: (outer.bodies.append(k["body"]), outer._call("playlists.insert", {"id": "PLnew"}))[1]})()
+
+    def playlistItems(self):
+        outer = self
+        return type("I", (), {"insert": lambda s, **k: (outer.bodies.append(k["body"]), outer._call("playlistItems.insert"))[1]})()
+
+
+def test_an_upload_joins_its_pillars_playlist_created_once(env, tmp_path, monkeypatch):
+    from ytauto.stages import upload
+    cfg, db, _ = env
+    cfg.settings["upload"]["playlists"] = True
+    pillar = next(iter(cfg.niche["pillars"]))
+    label = cfg.niche["pillars"][pillar]["label"]
+    yt = PlaylistYouTube()
+    assert upload.add_to_playlist(cfg, yt, {"pillar": pillar}, "yt1") == "PLnew"
+    assert yt.bodies[0]["snippet"]["title"] == label and yt.bodies[0]["status"]["privacyStatus"] == "public"
+    assert yt.bodies[1]["snippet"] == {"playlistId": "PLnew", "resourceId": {"kind": "youtube#video", "videoId": "yt1"}}
+    assert upload.add_to_playlist(cfg, yt, {"pillar": pillar}, "yt2") == "PLnew"
+    assert yt.calls.count("playlists.insert") == 1 and yt.calls.count("playlists.list") == 1   # remembered after that
+    assert json.loads((cfg.db_path.parent / "youtube_playlists.json").read_text(encoding="utf-8")) == {pillar: "PLnew"}
+    (cfg.db_path.parent / "youtube_playlists.json").unlink()
+    mine = PlaylistYouTube([{"id": "PLmine", "snippet": {"title": label.upper()}}])
+    assert upload.add_to_playlist(cfg, mine, {"pillar": pillar}, "yt3") == "PLmine" and "playlists.insert" not in mine.calls
+    assert upload.add_to_playlist(cfg, mine, {"pillar": "unknown"}, "yt4") is None             # no pillar: no playlist
+    cfg.settings["upload"]["playlists"] = False
+    assert upload.add_to_playlist(cfg, mine, {"pillar": pillar}, "yt5") is None
+
+
+def test_the_upload_adds_the_video_to_its_playlist_as_a_resumable_step(env, tmp_path, monkeypatch):
+    cfg, db, _ = env
+    yt = PlaylistYouTube()
+    live, vid = _approved(cfg, db, tmp_path, monkeypatch, yt)
+    live.settings["upload"]["playlists"] = True
+    db.update(vid, pillar=next(iter(cfg.niche["pillars"])))
+    pipeline.publish(live, db, db.get(vid))
+    assert yt.calls[:3] == ["video", "thumbnail", "captions"] and "playlistItems.insert" in yt.calls
+    assert db.get(vid)["metadata"]["upload"]["playlist"] == "PLnew"
+
+
+def test_reach_settings_are_checked():
+    from ytauto.config import _load_yaml
+    shipped = _load_yaml("settings.yaml")
+    u = shipped["upload"]
+    assert u["publish_weekday"] == "saturday" and u["short_delay_days"] == 3 and u["playlists"] is True
+    assert settings_problems(shipped) == []
+    for bad in ({"publish_weekday": "someday"}, {"short_delay_days": 9}, {"min_days_between": -1}, {"playlists": "yes"}):
+        assert settings_problems({**shipped, "upload": {**u, **bad}})
+
+
+def test_the_final_message_says_what_to_do_in_studio(env):
+    cfg, _, _ = env
+    v = {"id": 7, "metadata": {"titles": ["T"], "thumbnails": ["thumb_1.jpg", "thumb_2.jpg"],
+                               "pinned_comment": "Which explanation convinces you, and why?"}}
+    msg = pipeline._final_message(cfg, v)
+    assert "Test & compare" in msg and "thumb_2.jpg" in msg and "end screen" in msg
+    assert "Which explanation convinces you, and why?" in msg

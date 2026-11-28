@@ -376,6 +376,7 @@ def test_a_failed_short_is_uploaded_on_a_later_run_exactly_once(env, monkeypatch
 def test_a_short_too_late_for_its_video_is_left_to_you_once(env, monkeypatch):
     from ytauto import pipeline
     cfg, db, llm = env
+    cfg.settings["upload"]["short_delay_days"] = 0   # the Short goes out with its video (a delayed one: test_architecture)
     vid = _scheduled_with_short(db, timedelta(minutes=10))
     monkeypatch.setattr(pipeline.upload, "upload_short", lambda *a: pytest.fail("can't be scheduled into the past"))
     pipeline.run_once(cfg, db, llm, log=lambda s: None)
@@ -652,6 +653,7 @@ def test_diagnose_lists_published_videos(env, monkeypatch, capsys):
 def test_a_published_videos_pending_short_is_left_to_you_once(env, monkeypatch):
     from ytauto import pipeline
     cfg, db, llm = env
+    cfg.settings["upload"]["short_delay_days"] = 0   # the Short goes out with its video (a delayed one: test_architecture)
     vid, _ = _scheduled(db, 2)
     db.update(vid, metadata={"short": {"file": "short.mp4", "title": "s", "hashtags": []}})
     db.set_status(vid, Status.PUBLISHED, "public")

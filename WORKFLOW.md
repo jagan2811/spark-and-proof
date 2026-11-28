@@ -19,7 +19,7 @@ is uploaded.
 | 2 | `run` | Researches the topic on the web (`research.md`), then writes the brief (`brief.md`) | Read both, `approve <id>` |
 | 3 | `run` | Writes the script and runs the bounded improvement loop | Read `script_review.md`, `approve <id>` |
 | 4 | `run` | Narration, footage, checks, render, checks again | Watch `final.mp4`, `approve <id>` |
-| 5 | `run` | Uploads private with a scheduled publish time | Make it public in YouTube Studio if you want it sooner |
+| 5 | `run` | Uploads private, scheduled for the next weekly slot (Saturday 15:00 UTC), adds it to its playlist; the Short follows 3 days later | In YouTube Studio: Test & compare with the thumbnail variants, an end screen over the last 20 s, and once it is public, post and pin the comment from `show <id>` (`metadata.pinned_comment`) |
 
 Only one `run` works at a time. A second one exits at once and says so.
 
@@ -67,6 +67,7 @@ minutes from publishing; after that, `show <id>` tells you to upload `short.mp4`
 | `diagnose` | Funnel diagnosis of every published video from its latest analytics |
 | `credits <id> [--line N --credits C --outcome ok\|failed\|rejected --note "..."]` | Record a Google Flow generation for a line (the credits Flow showed) and print the ledger: spent of the 800 budget, per line, wasted, and credits on lines since cut |
 | `prompts <id> --file <path>` | Check Flow prompts you wrote yourself (or in another chat) against the script before making any clip: each is scored like a planned prompt, failing ones are repaired, lines no clip can show are marked for explainer cards. Writes `media/<id>/ai_clips/CHECKED_PROMPTS.md`; your file is only read. Headings `## Line 01` count from 1, `## line_000.mp4` from 0. Uses Claude |
+| `playlists` | Add videos already on YouTube to their pillar's playlist ("How It Works", ...), creating it if missing. New uploads are added by the upload itself. Acts on the real channel |
 | `calls [--video N]` | Claude calls from `llm_times.jsonl` by video and stage: count, minutes, cost, errors |
 | `report` | Performance digest and rubric calibration |
 | `auth-youtube` | Sign in to YouTube (opens a browser; needed again when the token is revoked) |
@@ -108,6 +109,9 @@ The file is checked at startup; a wrong type or a value outside its range stops 
 | `render.intro_fade` | 0.3 | Seconds the channel intro dips in from and out to black (0 = hard cuts) |
 | `render.cta` | on, 0.35, 5 s | The silent Like / Comment / Subscribe badge in the lower right: once at this share of the running time (at a line start) for this long, and over the spoken outro. `mid_share: 0` keeps only the outro one; `enabled: false` turns it off. Its two titles are editable |
 | `llm.cli_timeout_minutes` | 15 | A Claude Code call still running after this is an error |
+| `upload.publish_weekday`, `min_days_between` | saturday, 6 | One video a week in a steady slot (at `publish_hour_utc`); `""` = the next free day |
+| `upload.short_delay_days` | 3 | The Short goes out this many days after its video, between main videos (0 = together) |
+| `upload.playlists` | true | Each upload joins its pillar's playlist, created (public) if missing |
 | `visuals.min_renderable`, `min_point_visible` | 6, 4 | Gate 1: a prompt a video model can't render goes back for repair; a line with nothing to film becomes an explainer card |
 | `visuals.min_clip_relevance` | 70 | The clip check's pass mark for a finished Flow clip (the prompt check uses `min_relevance`, 75) |
 | `visuals.min_visibility` | 7 | Prompt check: a prompt whose subject won't be clearly lit (0-10) is repaired |
@@ -137,6 +141,7 @@ are in `scoring.rules` (`banned_phrases`, `max_question_share`, `max_same_openin
 | `brief.md` | Claims, sources, story concepts, hooks, outline |
 | `script_review.md` | Scores, every version tried, and why the rewrite loop stopped |
 | `_review/revision_plan_<n>.json` | The consolidated plan sent to the writer in rewrite n |
+| `thumb_1.jpg` ... `thumb_3.jpg` | The thumbnail variants: upload them to YouTube Studio's Test & compare after the upload |
 | `ai_clips/NEEDED.md`, `ai_clips/prompts.json` | Flow clips to make, and what each existing clip was made to show |
 | `ai_clips/CHECKED_PROMPTS.md` | Your own prompt file after `prompts <id> --file`: which prompts are ready, repaired, cards or held |
 | `_review/clips_passed_for.json` | The narration each passed clip was checked against; a reworded line's clip is checked again |
